@@ -1,0 +1,13 @@
+# Secrets
+.streamlit/secrets.toml
+client_secret*.json
+
+# User data written by the app
+profiles.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
