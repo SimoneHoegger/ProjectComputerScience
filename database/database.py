@@ -15,7 +15,8 @@
 
 # Import the tools required to establish and manage
 # a connection to the database.
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 
@@ -28,7 +29,18 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 # The following path specifies where this database file
 # will be stored. If the file does not exist yet, SQLite
 # will create it when the database is first accessed.
-DATABASE_URL = "sqlite:///database/hsg_connect.db"
+#
+# The path is built from this file's location, so the app and
+# the scripts find the same database no matter which folder
+# they are started from.
+import os
+from pathlib import Path
+
+# HSG_CONNECT_DB can point to another database file (used by the tests).
+DATABASE_PATH = Path(
+    os.environ.get("HSG_CONNECT_DB") or Path(__file__).resolve().parent / "hsg_connect.db"
+)
+DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
 
 
 # ------------------------------------------------------------
@@ -40,6 +52,32 @@ DATABASE_URL = "sqlite:///database/hsg_connect.db"
 # Whenever our application needs to communicate with the
 # database, the engine handles this communication.
 engine = create_engine(DATABASE_URL)
+
+
+# ------------------------------------------------------------
+# 2b. TRANSACTIONS THAT LOCK THE DATABASE UP FRONT
+# ------------------------------------------------------------
+# Python's sqlite3 driver starts transactions late, which can make
+# two simultaneous writers miss each other's changes. This is the
+# recipe from the SQLAlchemy documentation: we start transactions
+# ourselves. A connection created with
+#     engine.execution_options(sqlite_immediate=True)
+# uses BEGIN IMMEDIATE, which takes the write lock before reading.
+# The matching code (logic/matching.py) uses this, so its reads
+# and writes cannot be interleaved with another writer's.
+#
+# Registered on every SQLite engine (also the ones tests create).
+@event.listens_for(Engine, "connect")
+def _sqlite_manual_transactions(dbapi_connection, connection_record):
+    if type(dbapi_connection).__module__.startswith("sqlite3"):
+        dbapi_connection.isolation_level = None
+
+
+@event.listens_for(Engine, "begin")
+def _sqlite_begin(conn):
+    if conn.dialect.name == "sqlite":
+        immediate = conn.get_execution_options().get("sqlite_immediate")
+        conn.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")
 
 
 # ------------------------------------------------------------

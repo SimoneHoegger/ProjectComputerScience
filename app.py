@@ -7,12 +7,18 @@ only builds the pages.
 
 import base64
 import html
+import logging
 from pathlib import Path
 
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-from logic.contacts import set_contact
-from logic.matching import find_matches
+from logic.clustering import LayoutService, map_points, similar_to_me
+from logic.matching import (
+    SuggestionNotFound, answer_request, fan_out, get_cards, get_feed, get_incoming_requests, get_matches,
+    get_sent_requests, has_suggestions, incoming_request_ids, respond, send_request,
+)
 from logic.profiles import ProfileError, get_options, get_student_by_email, profile_to_dict, save_profile
 from database.database import SessionLocal
 from database.migrate import migrate
@@ -41,7 +47,11 @@ h1, h2, h3 { font-family: 'Space Grotesk', Inter, sans-serif !important; }
 .st-key-match_list button > div { width: 100%; justify-content: flex-start; }
 .st-key-match_list button p { text-align: left; }
 .st-key-match_list button[kind="primary"] { border: 2px solid #00692A; }
+.st-key-nav button[kind="primary"] { background: #00692A; border-color: #00692A; }
 </style>"""
+
+# Colours for the groups on the Explore map (same family as the avatars).
+GROUP_COLORS = ["#2F5D8A", "#C2410C", "#6B3E8C", "#00692A", "#9C2B4A", "#3D5A3F", "#B08900", "#1F5F6B", "#5A4A1E"]
 
 
 @st.cache_resource
@@ -57,15 +67,73 @@ def load_options():
         return get_options(db)
 
 
+@st.cache_resource
+def layout_service() -> LayoutService:
+    # The Explore map is computed in a background thread when the server
+    # starts (about 40 s) and kept in memory; see logic/clustering.py.
+    service = LayoutService(SessionLocal)
+    service.start()
+    return service
+
+
+def my_id(email):
+    with SessionLocal() as db:
+        return get_student_by_email(db, email).student_id
+
+
 def load_profile(email):
     with SessionLocal() as db:
         student = get_student_by_email(db, email)
         return profile_to_dict(student) if student else None
 
 
-def load_matches(email):
+def load_suggestions(email):
     with SessionLocal() as db:
-        return find_matches(db, get_student_by_email(db, email).student_id)
+        me = get_student_by_email(db, email).student_id
+        if not has_suggestions(db, me):
+            # Signed up before suggestions were stored: find them now.
+            fan_out(db, me)
+        return get_feed(db, me)
+
+
+def clear_cached_matches():
+    for key in ("matches", "map_points"):
+        st.session_state.pop(key, None)
+
+
+def nav_bar(user, current):
+    """Top navigation shared by all pages after login."""
+    with SessionLocal() as db:
+        requests = len(incoming_request_ids(db, get_student_by_email(db, user["email"]).student_id))
+    friends_label = "🤝 My friends" + (f" · {requests} new" if requests else "")
+    with st.container(key="nav"):
+        cols = st.columns([2.2, 1.2, 1.2, 1.3, 1.2, 0.9], vertical_alignment="center")
+        cols[0].markdown("### 👥 HSG Connect")
+        for col, (page, label) in zip(cols[1:4], [("matches", "✨ Suggestions"), ("explore", "🗺️ Explore map"),
+                                                  ("friends", friends_label)]):
+            col.button(label, on_click=show_page, args=(page,), width="stretch",
+                       type="primary" if page == current else "secondary", key=f"nav_{page}")
+        cols[4].button("✎ Edit profile", on_click=show_page, args=("profile",), width="stretch")
+        cols[5].button("Log out", on_click=log_out, width="stretch")
+
+
+def friend_action(email, other_id, name, accept=True):
+    """'Add as friend' / 'Accept' (accept=True) or 'Decline' (accept=False)."""
+    try:
+        with SessionLocal() as db:
+            me = get_student_by_email(db, email).student_id
+            if accept:
+                friends = send_request(db, me, other_id)
+            else:
+                friends = answer_request(db, me, other_id, False)
+    except LookupError:
+        st.toast("You can't add this student as a friend.")
+        return
+    if friends:
+        st.toast(f"You're now friends with {name}! See **My friends**.", icon="🎉")
+    elif accept:
+        st.toast(f"Friend request sent to {name}", icon="✉️")
+    clear_cached_matches()
 
 
 def show_page(page):
@@ -96,7 +164,7 @@ def profile_page(user, profile):
     st.button("Log out", on_click=log_out)
     if profile:
         st.info("You already submitted your profile. You can update it below.")
-        st.button("Back to my matches", on_click=show_page, args=("matches",))
+        st.button("Back to my suggestions", on_click=show_page, args=("matches",))
 
     opts = load_options()
     programmes = {prog["id"]: prog for prog in opts["programmes"]}
@@ -149,12 +217,22 @@ def profile_page(user, profile):
                     languages=languages, courses=courses, days=days, time_slots=time_slots, goals=goals)
         try:
             with SessionLocal() as db:
-                save_profile(db, user["email"], data)
+                student = save_profile(db, user["email"], data)
+                try:
+                    # Suggest the best students to this student and this
+                    # student to them. The profile is already saved, so a
+                    # failure here only means no new suggestions this time.
+                    fan_out(db, student.student_id)
+                except Exception:
+                    logging.exception("Fan-out failed for student %s", student.student_id)
+                # New students appear on the map at once; the whole map is
+                # recomputed in the background once enough are new.
+                layout_service().refresh_if_stale(db)
         except ProfileError as e:
             st.error(str(e))
         else:
             load_options.clear()  # new entries become selectable for everyone
-            st.session_state.pop("matches", None)
+            clear_cached_matches()
             st.session_state.match_idx = 0
             show_page("matches")
             st.rerun()
@@ -218,29 +296,59 @@ def select_match(i):
     st.session_state.match_idx = i
 
 
-def toggle_contact(email, match):
-    with SessionLocal() as db:
-        me = get_student_by_email(db, email)
-        match["contacted"] = set_contact(db, me.student_id, match["student_id"], not match["contacted"])
+def answer(email, match, accept):
+    """'Contact this person' (accept) or 'Not interested' (dismiss)."""
+    try:
+        with SessionLocal() as db:
+            me = get_student_by_email(db, email)
+            matched = respond(db, me.student_id, match["student_id"], accept)
+    except SuggestionNotFound:
+        st.toast("This suggestion is no longer available.")
+        clear_cached_matches()
+        return
+    if matched:
+        st.toast(f"You're now friends with {match['name']}! See **My friends**.", icon="🎉")
+        clear_cached_matches()
+    elif accept:
+        match["requested"] = True
+    else:
+        st.session_state.matches.remove(match)
 
 
 def matches_page(user):
-    top = st.columns([4, 1.2, 1], vertical_alignment="center")
-    top[0].markdown("### 👥 HSG Connect")
-    top[1].button("✎ Edit my profile", on_click=show_page, args=("profile",), width="stretch")
-    top[2].button("Log out", on_click=log_out, width="stretch")
+    nav_bar(user, "matches")
 
-    # Matching runs over all 2,000 profiles, so the result is kept until
-    # the profile changes.
+    # Suggestions are stored in the database; the list is kept in the
+    # session until the profile or an answer changes it.
     if "matches" not in st.session_state:
-        st.session_state.matches = load_matches(user["email"])
-    matches = st.session_state.matches
+        st.session_state.matches = load_suggestions(user["email"])
 
-    st.title("Your potential matches")
-    st.markdown(f'<span class="muted">{len(matches)} matches, ranked by your interests, courses, '
-                f'availability and goals.</span>', unsafe_allow_html=True)
+    st.title("Your suggestions")
+    suggestions_tab(user, st.session_state.matches)
+    footer("Match scores are calculated from your profile.")
+
+
+def friend_list(friends):
+    if not friends:
+        st.info("No friends yet. When you and another student both say yes, they appear here.")
+        return
+    for m in friends:
+        with st.container(border=True):
+            st.html(match_card(m))
+            if m["email"]:
+                st.markdown(f"**Get in touch:** [{m['email']}](mailto:{m['email']})")
+            else:
+                st.caption("Test profile without an email address.")
+
+
+def suggestions_tab(user, matches):
+    st.markdown(f'<span class="muted">{len(matches)} suggestions, ranked by your interests, courses, '
+                f'availability and goals. You are matched when both of you say yes.</span>',
+                unsafe_allow_html=True)
     if not matches:
-        st.info("No matches yet: nobody shares a language with you. Try adding more languages to your profile.")
+        st.info("No suggestions right now. You only see students who share a language with you, and new "
+                "students who fit you will appear here when they sign up. Adding more languages, courses or "
+                "interests to your profile can help.")
         return
 
     n = len(matches)
@@ -254,21 +362,296 @@ def matches_page(user):
         nav[0].button("←", on_click=select_match, args=((idx - 1) % n,), width="stretch")
         nav[1].markdown(f'<div class="muted" style="text-align:center">{idx + 1} of {n}</div>', unsafe_allow_html=True)
         nav[2].button("→", on_click=select_match, args=((idx + 1) % n,), width="stretch")
-        nav[3].button("✓ Request sent" if m["contacted"] else "💬 Contact this person",
-                      key=f"contact_{m['student_id']}", type="secondary" if m["contacted"] else "primary",
-                      on_click=toggle_contact, args=(user["email"], m), width="stretch")
+        answer_col = nav[3].columns(2)
+        answer_col[0].button("✓ Request sent" if m["requested"] else "💬 Contact this person",
+                             key=f"contact_{m['student_id']}", type="secondary" if m["requested"] else "primary",
+                             disabled=m["requested"], on_click=answer, args=(user["email"], m, True),
+                             width="stretch")
+        answer_col[1].button("Not interested", key=f"dismiss_{m['student_id']}", disabled=m["requested"],
+                             on_click=answer, args=(user["email"], m, False), width="stretch")
 
-    right.subheader("All matches")
+    right.subheader("All suggestions")
     with right.container(key="match_list", height=1150, border=False):
         for i, other in enumerate(matches):
             st.button(f"**{other['name']}** · {other['score']}%  \n{other['programme']}", key=f"match_{i}",
                       type="primary" if i == idx else "secondary", on_click=select_match, args=(i,),
                       width="stretch")
 
-    footer("Match scores are calculated from your profile.")
+
+# ------------------------------------------------------------
+# My friends
+# ------------------------------------------------------------
+
+def friends_page(user):
+    nav_bar(user, "friends")
+    st.title("My friends")
+    with SessionLocal() as db:
+        me = get_student_by_email(db, user["email"]).student_id
+        incoming = get_incoming_requests(db, me)
+        friends = get_matches(db, me)
+        sent = get_sent_requests(db, me)
+
+    st.subheader(f"Friend requests ({len(incoming)})")
+    if not incoming:
+        st.caption("No open friend requests.")
+    for m in incoming:
+        with st.container(border=True):
+            st.html(match_card(m))
+            a, b, _ = st.columns([1, 1, 3])
+            a.button("✓ Accept", key=f"req_accept_{m['student_id']}", type="primary", width="stretch",
+                     on_click=friend_action, args=(user["email"], m["student_id"], m["name"], True))
+            b.button("Decline", key=f"req_decline_{m['student_id']}", width="stretch",
+                     on_click=friend_action, args=(user["email"], m["student_id"], m["name"], False))
+
+    st.subheader(f"Friends ({len(friends)})")
+    friend_list(friends)
+
+    st.subheader(f"Sent requests ({len(sent)})")
+    if not sent:
+        st.caption("No requests waiting for an answer.")
+    for m in sent:
+        st.markdown(f"**{html.escape(m['name'])}** · {html.escape(m['programme'])} · {m['score']}% match "
+                    f"<span class='muted'>· waiting for an answer</span>", unsafe_allow_html=True)
+
+    footer("You become friends when both of you say yes.")
+
+
+# ------------------------------------------------------------
+# Explore map
+# ------------------------------------------------------------
+
+STATUS_LABELS = {
+    "friend": "Friends ✓",
+    "request sent": "✓ Request sent",
+    "wants to be your friend": "Accept friend request",
+}
+
+
+@st.fragment(run_every=3)
+def wait_for_map(service):
+    """Shown until the first map is ready; reruns the page when it is."""
+    if service.current() is not None:
+        st.rerun()
+    if service.error is not None and not service.computing():
+        st.error("The map could not be computed. Please try again later.")
+        return
+    st.info("🗺️ Preparing the map of all students… This takes about 40 seconds after the server starts. "
+            "The page updates by itself.")
+
+
+def select_people(ids, label):
+    st.session_state.map_selection = {"ids": [int(i) for i in ids], "label": label}
+
+
+def clear_selection():
+    st.session_state.pop("map_selection", None)
+
+
+def select_similar(email):
+    with SessionLocal() as db:
+        ids = similar_to_me(db, get_student_by_email(db, email).student_id, n=20)
+    select_people(ids, "The 20 students the matching model scores highest with you")
+
+
+def _score_text(score):
+    return "no shared language" if pd.isna(score) else f"{int(score)}% match"
+
+
+def explore_figure(points, color_by, group_names):
+    fig = go.Figure()
+    others = points[points["status"] != "you"]
+
+    def hover(df):
+        return [f"<b>{html.escape(r.name)}</b><br>{html.escape(r.programme)}<br>{html.escape(r.group_name)}"
+                f"<br><b>{_score_text(r.score)}</b><br>{html.escape(r.interest_text)}"
+                for r in df.itertuples()]
+
+    if color_by == "Group":
+        for g, df in others.groupby("group"):
+            fig.add_trace(go.Scattergl(
+                x=df["x"], y=df["y"], mode="markers", name=group_names.get(g, f"Group {g + 1}"),
+                marker=dict(size=7, color=GROUP_COLORS[g % len(GROUP_COLORS)], opacity=0.75),
+                customdata=df["student_id"], hovertext=hover(df), hoverinfo="text"))
+    else:
+        df = others.sort_values("score", na_position="first")  # best matches drawn on top
+        fig.add_trace(go.Scattergl(
+            x=df["x"], y=df["y"], mode="markers", name="Students",
+            marker=dict(size=7, color=df["score"].fillna(0), colorscale="Greens", cmin=0, cmax=100,
+                        opacity=0.85, colorbar=dict(title="Match %", thickness=12)),
+            customdata=df["student_id"], hovertext=hover(df), hoverinfo="text"))
+
+    # Rings for the people I'm connected with.
+    for status, symbol, color, label in [("friend", "circle-open", "#00692A", "Friends"),
+                                         ("request sent", "diamond-open", "#C2410C", "Request sent"),
+                                         ("wants to be your friend", "star-open", "#9C2B4A",
+                                          "Wants to be your friend")]:
+        df = others[others["status"] == status]
+        if len(df):
+            fig.add_trace(go.Scattergl(
+                x=df["x"], y=df["y"], mode="markers", name=label,
+                marker=dict(size=16, symbol=symbol, color=color, line=dict(width=2.5)),
+                customdata=df["student_id"], hovertext=hover(df), hoverinfo="text"))
+
+    me = points[points["status"] == "you"]
+    fig.add_trace(go.Scatter(
+        x=me["x"], y=me["y"], mode="markers+text", name="You", text=["You"], textposition="top center",
+        textfont=dict(size=14, color="#15231B"),
+        marker=dict(size=22, symbol="star", color="#FACC15", line=dict(width=1.5, color="#15231B")),
+        customdata=me["student_id"], hoverinfo="text", hovertext=["You"]))
+
+    fig.update_layout(height=620, margin=dict(l=0, r=0, t=10, b=0), dragmode="lasso",
+                      plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
+                      legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, font=dict(size=12)),
+                      xaxis=dict(visible=False), yaxis=dict(visible=False, scaleanchor="x"))
+    return fig
+
+
+def selected_ids_from_chart(event):
+    ids = []
+    try:
+        points = event["selection"]["points"]
+    except (KeyError, TypeError):
+        return ids
+    for point in points:
+        cd = point.get("customdata")
+        if isinstance(cd, (list, tuple)):
+            cd = cd[0] if cd else None
+        if cd is not None:
+            ids.append(int(cd))
+    return ids
+
+
+def filter_points(points, chosen_groups, levels, interests, talk_only):
+    keep = points["status"] == "you"
+    shown = points
+    if chosen_groups:
+        shown = shown[shown["group"].isin(chosen_groups) | keep.loc[shown.index]]
+    if levels:
+        shown = shown[shown["study_level"].isin(levels) | keep.loc[shown.index]]
+    if interests:
+        wanted = set(interests)
+        shown = shown[shown["interests"].map(lambda i: bool(wanted & set(i))) | keep.loc[shown.index]]
+    if talk_only:
+        shown = shown[shown["can_talk"] | keep.loc[shown.index]]
+    return shown
+
+
+def explore_page(user):
+    nav_bar(user, "explore")
+    st.title("Explore students")
+    st.markdown('<span class="muted">Every dot is a student. Students are close to each other when the '
+                'matching model gives them a high match score, and the colours show groups of students who '
+                'fit together. Click a dot, or drag a lasso or box around several, to see who they are.</span>',
+                unsafe_allow_html=True)
+
+    service = layout_service()
+    layout = service.current()
+    if layout is None:
+        wait_for_map(service)
+        footer("The map is calculated from the same match scores as your suggestions.")
+        return
+
+    key = (layout.computed_at, user["email"])
+    cached = st.session_state.get("map_points")
+    if cached is None or cached[0] != key:
+        with SessionLocal() as db:
+            me_id = get_student_by_email(db, user["email"]).student_id
+            st.session_state.map_points = (key, map_points(db, layout, me_id))
+    points = st.session_state.map_points[1]
+    if points.empty:
+        st.info("Your profile is not active, so you are not on the map.")
+        return
+    group_names = {g["id"]: g["name"] for g in layout.groups}
+    me_row = points[points["status"] == "you"].iloc[0]
+
+    # Controls
+    c1, c2, c3, c4 = st.columns([1.4, 2, 1.4, 2])
+    color_by = c1.segmented_control("Colour by", ["Group", "Match score with me"], default="Group",
+                                    key="map_color") or "Group"
+    chosen_groups = c2.multiselect("Groups", list(group_names), format_func=lambda g: group_names[g],
+                                   placeholder="All groups", key="map_groups")
+    levels = c3.multiselect("Study level", sorted(points["study_level"].unique()), placeholder="All levels",
+                            key="map_levels")
+    all_interests = sorted({i for row in points["interests"] for i in row})
+    interests = c4.multiselect("Interests", all_interests, placeholder="Any interest", key="map_interests")
+    talk_only = st.toggle("Only people I can talk to (shared language)", value=True, key="map_talk")
+    shown = filter_points(points, chosen_groups, levels, interests, talk_only)
+
+    map_col, side_col = st.columns([2.6, 1], gap="large")
+    with map_col:
+        event = st.plotly_chart(explore_figure(shown, color_by, group_names), key="explore_map",
+                                on_select="rerun", selection_mode=("points", "box", "lasso"),
+                                config={"displaylogo": False}, width="stretch")
+        st.caption(f"{len(shown) - 1} students shown · map made from the match scores of "
+                   f"{len(layout.ids)} students")
+    chart_ids = tuple(sorted(set(selected_ids_from_chart(event)) - {int(me_row["student_id"])}))
+    if chart_ids and chart_ids != st.session_state.get("last_chart_selection"):
+        st.session_state.last_chart_selection = chart_ids
+        select_people(chart_ids, f"{len(chart_ids)} selected on the map")
+
+    with side_col:
+        st.button("🔎 Find people like me", type="primary", width="stretch",
+                  on_click=select_similar, args=(user["email"],))
+        st.markdown('<div class="title" style="margin-top:12px">Groups</div>', unsafe_allow_html=True)
+        for g in layout.groups:
+            members = shown[(shown["group"] == g["id"]) & (shown["status"] != "you")]["student_id"].tolist()
+            mine = int(me_row["group"]) == g["id"]
+            with st.container(border=True):
+                dot = GROUP_COLORS[g["id"] % len(GROUP_COLORS)]
+                badge = (' <span class="pill green" style="font-size:11px;padding:2px 8px">your group</span>'
+                         if mine else "")
+                st.markdown(f'<span style="color:{dot}">●</span> **{html.escape(g["name"])}**{badge}',
+                            unsafe_allow_html=True)
+                st.caption(f"{g['size']} students · average match {g['avg_score']:.0f}% within the group")
+                st.button("Select this group", key=f"group_{g['id']}", width="stretch", disabled=not members,
+                          on_click=select_people, args=(members, f"Group: {g['name']}"))
+
+    selection_panel(user, points)
+    footer("The map is calculated from the same match scores as your suggestions.")
+
+
+def selection_panel(user, points):
+    selection = st.session_state.get("map_selection")
+    if not selection:
+        st.info("Select students on the map, pick a group, or use **Find people like me**.")
+        return
+    rows = points[points["student_id"].isin(selection["ids"]) & (points["status"] != "you")]
+    rows = rows.sort_values(["score", "name"], ascending=[False, True], na_position="last").head(50)
+    head = st.columns([4, 1], vertical_alignment="center")
+    head[0].subheader(selection["label"])
+    head[1].button("Clear selection", width="stretch", on_click=clear_selection)
+    if rows.empty:
+        st.caption("None of the selected students are on the map right now.")
+        return
+    if len(rows) == 50 and len(selection["ids"]) > 50:
+        st.caption("Showing the 50 with the highest match score.")
+
+    with SessionLocal() as db:
+        me = get_student_by_email(db, user["email"]).student_id
+        cards = {c["student_id"]: c for c in get_cards(db, me, rows["student_id"].tolist())}
+
+    for r in rows.itertuples():
+        card = cards.get(r.student_id)
+        with st.container(border=True):
+            cols = st.columns([3, 1, 1.6], vertical_alignment="center")
+            reason = card["reasons"][0] if card and card["reasons"] else ""
+            cols[0].markdown(f"**{html.escape(r.name)}** · {html.escape(r.programme)}  \n"
+                             f"<span class='muted'>{html.escape(reason)}</span>", unsafe_allow_html=True)
+            cols[1].markdown(f"**{_score_text(r.score)}**")
+            if r.status in ("friend", "request sent"):
+                cols[2].button(STATUS_LABELS[r.status], key=f"map_friend_{r.student_id}", disabled=True,
+                               width="stretch")
+            else:
+                cols[2].button(STATUS_LABELS.get(r.status, "➕ Add as friend"), key=f"map_friend_{r.student_id}",
+                               type="primary", width="stretch",
+                               on_click=friend_action, args=(user["email"], int(r.student_id), r.name, True))
+            if card:
+                with st.expander("Show profile"):
+                    st.html(match_card(card))
 
 
 setup_database()
+layout_service()  # starts computing the Explore map in the background
 st.html(CSS)
 
 if not st.user.is_logged_in:
@@ -276,9 +659,14 @@ if not st.user.is_logged_in:
 else:
     user = {"email": st.user.email.lower(), "name": st.user.name or ""}
     profile = load_profile(user["email"])
-    # New users start with the form, returning users with their matches.
+    # New users start with the form, returning users with their suggestions.
     st.session_state.setdefault("page", "matches" if profile else "profile")
-    if st.session_state.page == "matches" and profile:
+    page = st.session_state.page if profile else "profile"
+    if page == "matches":
         matches_page(user)
+    elif page == "explore":
+        explore_page(user)
+    elif page == "friends":
+        friends_page(user)
     else:
         profile_page(user, profile)
