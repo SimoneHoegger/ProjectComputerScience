@@ -22,8 +22,14 @@ from sqlalchemy import (
     ForeignKey,
     Enum,
     UniqueConstraint,
-    Table
+    Table,
+    DateTime,
+    CheckConstraint,
+    Index,
+    Text,
+    func,
 )
+from sqlalchemy.orm import relationship
 
 # Import the database foundation from database.py.
 from database.database import Base
@@ -361,6 +367,33 @@ class Student(Base):
         nullable=False
     )
 
+    # Login email of a real user (from Google login).
+    # Synthetic profiles have no email, so the column is optional.
+    # A unique index on this column is created by database/migrate.py.
+    email = Column(
+        String,
+        nullable=True
+    )
+
+    # Inactive students are never suggested to anyone (see logic/matching.py).
+    # Added to existing databases by database/migrate.py.
+    is_active = Column(
+        Boolean,
+        default=True,
+        server_default="1",
+        nullable=False
+    )
+
+    # Convenient access to the linked rows. The association
+    # tables are referenced by name because they are defined
+    # further down in this file.
+    programme = relationship("Programme")
+    courses = relationship("Course", secondary="student_courses")
+    interests = relationship("Interest", secondary="student_interests")
+    languages = relationship("Language", secondary="student_languages")
+    goals = relationship("Goal", secondary="student_goals")
+    availability = relationship("AvailabilitySlot", secondary="student_availability")
+
 
 
 
@@ -562,3 +595,120 @@ student_availability = Table(
     )
 )
 
+
+
+# ============================================================
+# 14. CONTACT REQUESTS TABLE
+# ============================================================
+# Stores the "Contact this person" requests that a student
+# sends to one of their matches.
+#
+# Each student can send at most one request to the same
+# student. Clicking the button again withdraws the request.
+# ============================================================
+
+class ContactRequest(Base):
+    __tablename__ = "contact_requests"
+
+    request_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+
+    # Student who sends the request
+    from_student_id = Column(
+        Integer,
+        ForeignKey("students.student_id"),
+        nullable=False
+    )
+
+    # Student who receives the request
+    to_student_id = Column(
+        Integer,
+        ForeignKey("students.student_id"),
+        nullable=False
+    )
+
+    # Time when the request was sent (UTC)
+    created_at = Column(DateTime, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("from_student_id", "to_student_id"),
+    )
+
+
+
+# ============================================================
+# 15. MATCHING: BLOCKS, SUGGESTIONS AND MATCHES
+# ============================================================
+# Used by logic/matching.py.
+#
+# - student_blocks: a blocked pair is never suggested again.
+# - suggestions: directed edges "candidate is shown in viewer's
+#   feed". Each side has its own state (pending / accepted /
+#   dismissed). Written by the fan-out when a profile is saved.
+# - matches: created when both directed edges are accepted.
+#   Stored as (smaller id, larger id), so a pair exists once.
+# ============================================================
+
+class SuggestionState(PythonEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DISMISSED = "dismissed"
+
+
+class SuggestionSource(PythonEnum):
+    OUTBOUND = "outbound"      # the new student's own top-k
+    INBOUND = "inbound"        # the new student pushed into a candidate's feed
+    RECIPROCAL = "reciprocal"  # restored because the other side accepted
+    EXPLORE = "explore"        # friend request sent from the Explore map
+
+
+class StudentBlock(Base):
+    __tablename__ = "student_blocks"
+
+    blocker_id = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+    blocked_id = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+    created_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+    __table_args__ = (
+        CheckConstraint("blocker_id <> blocked_id", name="ck_block_not_self"),
+    )
+
+
+class Suggestion(Base):
+    __tablename__ = "suggestions"
+
+    viewer_id = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+    candidate_id = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+
+    # Match score (0-100) when the suggestion was written.
+    score = Column(Integer, nullable=False)
+    state = Column(Enum(SuggestionState), nullable=False, default=SuggestionState.PENDING)
+    source = Column(Enum(SuggestionSource), nullable=False)
+
+    # Score breakdown as JSON at the time of the suggestion. Together
+    # with the final state this is training data for a later ranker.
+    features = Column(Text, nullable=False)
+    model_version = Column(String, nullable=False)
+
+    created_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+    updated_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+    __table_args__ = (
+        CheckConstraint("viewer_id <> candidate_id", name="ck_suggestion_not_self"),
+        Index("ix_suggestions_feed", "viewer_id", "state", "score"),
+        Index("ix_suggestions_exposure", "candidate_id", "state"),
+    )
+
+
+class Match(Base):
+    __tablename__ = "matches"
+
+    student_a = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+    student_b = Column(Integer, ForeignKey("students.student_id"), primary_key=True)
+    score = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+    __table_args__ = (
+        # Canonical order (LEAST, GREATEST): together with the primary
+        # key this allows each pair only once.
+        CheckConstraint("student_a < student_b", name="ck_match_canonical"),
+    )
