@@ -77,13 +77,14 @@ K = 10              # suggestions written per new profile, in both directions
 FEED_CAP = 30       # max pending suggestions in one student's feed
 EXPOSURE_CAP = 25   # max feeds one student can be pending in
 MIN_SCORE = 1       # don't suggest someone with nothing in common
-MODEL_VERSION = "points-v1"
+MODEL_VERSION = "points-v1"  # stored with each suggestion, to tell models apart later
 
 # SQLAlchemy stores enums by name ("PENDING"), so raw SQL uses these.
 PENDING = SuggestionState.PENDING.name
 ACCEPTED = SuggestionState.ACCEPTED.name
 DISMISSED = SuggestionState.DISMISSED.name
 
+# Avatar colour is picked from the student id, so it never changes.
 AVATAR_COLORS = ["#2F5D8A", "#8A3E00", "#6B3E8C", "#00692A", "#9C2B4A", "#3D5A3F", "#5A4A1E", "#1F5F6B"]
 DAY_SHORT = {d: d[:3] for d in DAYS}
 
@@ -94,6 +95,8 @@ DAY_SHORT = {d: d[:3] for d in DAYS}
 
 @dataclass
 class Candidate:
+    """One student as the model sees it. The sets hold option ids from the database."""
+
     student_id: int
     first_name: str
     last_name: str
@@ -161,6 +164,7 @@ def load_candidates(db: Session, ids: set[int] | None = None) -> dict[int, Candi
 
 
 def work_styles_fit(a: WorkStyleOptions, b: WorkStyleOptions) -> bool:
+    # Same style fits, and "both" fits with anyone.
     return a == b or WorkStyleOptions.BOTH in (a, b)
 
 
@@ -175,6 +179,7 @@ def score_pair(me: Candidate, other: Candidate) -> dict | None:
         else:
             attr = CATEGORY_ATTR[label]
             shared = len(getattr(me, attr) & getattr(other, attr))
+            # e.g. interests: 25 points * (2 shared / 3 needed) = 17 points
             points = round(max_points * min(shared / full_at, 1.0))
         breakdown.append({"category": label, "points": points, "max": max_points})
     return {"score": sum(b["points"] for b in breakdown), "breakdown": breakdown}
@@ -190,6 +195,8 @@ def score_matrix(rows: list[Candidate], cols: list[Candidate]) -> tuple[np.ndarr
     (tests/test_clustering.py checks this). Used by the Explore map.
     """
     def one_hot(attr: str) -> tuple[np.ndarray, np.ndarray]:
+        # One row per student, one column per option, 1 where selected.
+        # Then (rows @ cols.T)[i, j] = number of options i and j share.
         vocab = {v: i for i, v in enumerate(sorted({x for c in rows + cols for x in getattr(c, attr)}))}
 
         def encode(people):
@@ -229,6 +236,7 @@ def _plural(n: int, word: str) -> str:
 
 
 def _reasons(me: Candidate, other: Candidate, names: dict) -> list[str]:
+    """Up to 3 short sentences on what the two have in common, most important first."""
     reasons = []
     shared_courses = me.courses & other.courses
     if shared_courses:
@@ -255,12 +263,14 @@ def _reasons(me: Candidate, other: Candidate, names: dict) -> list[str]:
 
 
 def _join(items: list[str]) -> str:
+    # ["a", "b", "c"] -> "a, b and c"
     if len(items) <= 1:
         return "".join(items)
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _availability_text(slot_ids: set[int], names: dict) -> str:
+    # e.g. "Tue & Thu · lunch break and afternoon"
     if not slot_ids:
         return "Not specified"
     slots = [names["slots"][s] for s in slot_ids]
@@ -271,6 +281,7 @@ def _availability_text(slot_ids: set[int], names: dict) -> str:
 
 
 def _lookup_names(db: Session) -> dict:
+    """id -> display name for every option, to turn Candidate sets into text."""
     return {
         "courses": dict(db.execute(select(Course.course_id, Course.course_name)).all()),
         "interests": dict(db.execute(select(Interest.interest_id, Interest.interest_name)).all()),
@@ -367,6 +378,7 @@ def top_k(db: Session, me_id: int, k: int = K) -> list[tuple[int, dict]]:
         result = score_pair(me, candidates[cid])
         if result is not None and result["score"] >= MIN_SCORE:
             scored.append((result, cid))
+    # Best score first; the lower id wins a tie so the order is stable.
     scored.sort(key=lambda r: (-r[0]["score"], r[1]))
     return [(cid, result) for result, cid in scored[:k]]
 
@@ -376,6 +388,7 @@ def top_k(db: Session, me_id: int, k: int = K) -> list[tuple[int, dict]]:
 # ------------------------------------------------------------
 
 def _features(result: dict) -> str:
+    # Points per category as JSON, e.g. {"Courses": 20, ...}: training data for a future ranker.
     return json.dumps({b["category"]: b["points"] for b in result["breakdown"]})
 
 
@@ -435,7 +448,9 @@ def fan_out(db: Session, me_id: int, k: int = K) -> list[int]:
         """), {"me": me_id, "pending": PENDING}).scalar()
         for cid, result in neighbours:
             features = _features(result)
+            # They go into my feed (outbound) ...
             _upsert_suggestion(db, me_id, cid, result["score"], features, SuggestionSource.OUTBOUND)
+            # ... and I go into theirs (inbound), unless I am already shown too often.
             already_there = db.execute(text("""
                 SELECT 1 FROM suggestions WHERE viewer_id = :c AND candidate_id = :me
             """), {"c": cid, "me": me_id}).first() is not None
@@ -463,6 +478,7 @@ class SuggestionNotFound(LookupError):
 
 
 def _can_show(db: Session, viewer: int, candidate: int) -> bool:
+    # Both students active and neither has blocked the other.
     return db.execute(text("""
         SELECT 1 FROM students v JOIN students c ON c.student_id = :c
         WHERE v.student_id = :v AND v.is_active = 1 AND c.is_active = 1
@@ -473,6 +489,7 @@ def _can_show(db: Session, viewer: int, candidate: int) -> bool:
 
 
 def _set_state(db: Session, viewer: int, candidate: int, state: str) -> None:
+    # Changes the answer on one direction (viewer -> candidate) only.
     db.execute(text("""
         UPDATE suggestions SET state = :state, updated_at = CURRENT_TIMESTAMP
         WHERE viewer_id = :v AND candidate_id = :c
@@ -577,6 +594,7 @@ def answer_request(db: Session, me: int, other: int, accept: bool) -> bool:
         return False
 
 
+# SQL snippets shared by the queries below; {o} is the other student's id column.
 _NOT_BLOCKED = """NOT EXISTS (SELECT 1 FROM student_blocks b
                    WHERE (b.blocker_id = :me AND b.blocked_id = {o})
                       OR (b.blocker_id = {o} AND b.blocked_id = :me))"""
@@ -612,6 +630,7 @@ def sent_request_ids(db: Session, me: int) -> list[int]:
 
 
 def friend_ids(db: Session, me: int) -> list[int]:
+    """My friends' ids, newest first. A match row stores me as student_a or student_b."""
     return [r[0] for r in db.execute(text("""
         SELECT CASE WHEN student_a = :me THEN student_b ELSE student_a END
         FROM matches WHERE :me IN (student_a, student_b) ORDER BY created_at DESC
@@ -635,10 +654,12 @@ def relations(db: Session, me: int) -> dict[int, str]:
 
 
 def get_incoming_requests(db: Session, me: int) -> list[dict]:
+    """Cards of students waiting for my answer (My friends page)."""
     return _cards_for(db, me, incoming_request_ids(db, me))
 
 
 def get_sent_requests(db: Session, me: int) -> list[dict]:
+    """Cards of students I asked who haven't answered yet."""
     return _cards_for(db, me, sent_request_ids(db, me))
 
 
@@ -667,7 +688,7 @@ def set_active(db: Session, student_id: int, active: bool) -> None:
         if not active:
             db.execute(text("DELETE FROM suggestions WHERE candidate_id = :id AND state = :pending"),
                        {"id": student_id, "pending": PENDING})
-    db.expire_all()
+    db.expire_all()  # Student objects already loaded in this session must re-read is_active
 
 
 # ------------------------------------------------------------
