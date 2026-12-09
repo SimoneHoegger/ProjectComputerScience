@@ -1,16 +1,20 @@
-
-# ============================================================
-# SEED DATABASE - HSG CONNECT
-# ============================================================
-# This file inserts the predefined selection options into the
-# database.
+# ############################################################
+# This file inserts the predefined selection options into the database
 #
-# These options will later be displayed in the student profile
-# form, allowing students to select their interests, languages,
-# goals and availability.
-# ============================================================
+# These options will later be displayed in the student profile form, allowing students to select their:
+# - interests
+# - languages
+# - goals
+# - availability
+#
+# The script checks whether each option already exists before inserting it.
+# This prevents duplicate entries when the script is run more than once.
+# ############################################################
 
+# Import the function that opens a connection to the database
 from database.database import SessionLocal
+
+# Import the database tables in which the selection options are stored
 from database.models import (
     Interest,
     Language,
@@ -20,8 +24,9 @@ from database.models import (
 
 
 # ------------------------------------------------------------
-# 1. DEFINE INTEREST OPTIONS
+# DEFINE INTEREST OPTIONS
 # ------------------------------------------------------------
+# These are the interests students can choose from when creating their profiles
 
 interests = [
     "Hiking",
@@ -40,8 +45,9 @@ interests = [
 
 
 # ------------------------------------------------------------
-# 2. DEFINE LANGUAGE OPTIONS
+# DEFINE LANGUAGE OPTIONS
 # ------------------------------------------------------------
+# These are the languages students can select to indicate which languages they speak
 
 languages = [
     "English",
@@ -54,8 +60,9 @@ languages = [
 
 
 # ------------------------------------------------------------
-# 3. DEFINE GOAL OPTIONS
+# DEFINE GOAL OPTIONS
 # ------------------------------------------------------------
+# These options describe why students are looking to connect with other students
 
 goals = [
     "Study together",
@@ -68,8 +75,12 @@ goals = [
 
 
 # ------------------------------------------------------------
-# 4. DEFINE AVAILABILITY OPTIONS
+# DEFINE AVAILABILITY OPTIONS
 # ------------------------------------------------------------
+# Students can indicate when they are available to meet
+#
+# Every weekday is combined with every time period below
+# This creates 28 possible combinations in total
 
 days = [
     "Monday",
@@ -90,16 +101,16 @@ time_slots = [
 
 
 # ------------------------------------------------------------
-# 5. INSERT OPTIONS INTO THE DATABASE
+# INSERT OPTIONS INTO THE DATABASE
 # ------------------------------------------------------------
 
-# Open a database session.
-# The session allows us to add and retrieve database records.
+# Open a database session
+# The session allows us to add and retrieve database records
 db = SessionLocal()
 
 try:
 
-    # Insert interests if they do not already exist.
+    # Insert interests if they do not already exist
     for interest_name in interests:
         existing_interest = db.query(Interest).filter_by(
             interest_name=interest_name
@@ -109,7 +120,7 @@ try:
             db.add(Interest(interest_name=interest_name))
 
 
-    # Insert languages if they do not already exist.
+    # Insert languages if they do not already exist
     for language_name in languages:
         existing_language = db.query(Language).filter_by(
             language_name=language_name
@@ -119,7 +130,7 @@ try:
             db.add(Language(language_name=language_name))
 
 
-    # Insert goals if they do not already exist.
+    # Insert goals if they do not already exist
     for goal_name in goals:
         existing_goal = db.query(Goal).filter_by(
             goal_name=goal_name
@@ -129,15 +140,17 @@ try:
             db.add(Goal(goal_name=goal_name))
 
 
-    # Insert all combinations of days and time slots.
+    # Create every possible combination of weekday and time period
     for day in days:
         for time_slot in time_slots:
 
+            # Check whether this exact combination already exists
             existing_slot = db.query(AvailabilitySlot).filter_by(
                 day=day,
                 time_slot=time_slot
             ).first()
 
+             # Only add the combination if it is not already stored
             if existing_slot is None:
                 db.add(
                     AvailabilitySlot(
@@ -146,8 +159,7 @@ try:
                     )
                 )
 
-
-    # Save all new records to the database.
+    # Save all newly added options permanently in the database.
     db.commit()
 
     print("HSG Connect selection options inserted successfully!")
@@ -155,12 +167,13 @@ try:
 
 except Exception:
 
-    # Undo all changes if an error occurs.
+    # If an error occurs, undo all changes made during this session
+    # This prevents the database from being left with only some of the intended records inserted
     db.rollback()
     raise
 
 
 finally:
 
-    # Always close the database session when finished.
+    # Always close the database session when finished sucessfully or when an error occurs
     db.close()

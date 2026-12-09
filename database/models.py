@@ -1,15 +1,16 @@
-
-# ============================================================
-# HSG CONNECT - DATABASE MODELS
-# ============================================================
-# This file defines the structure of the HSG Connect database.
+# ############################################################
+# DATABASE MODELS
+# ############################################################
+# This file defines the structure of database.
 #
 # Each database table is represented by a Python class.
-# The tables store student profiles and the selectable
-# options that students can use when creating their profiles.
-# ============================================================
+# The tables store student profiles and and the options students can choose when creating their profiles.
+#
+# The tables are connected so that information (e.g. a student's programme, courses, interests and languages)
+# can be linked to the correct student.
+# ############################################################
 
-
+# Import the tools needed to define the database tables, the information stored in them and the connections between them.
 # Import Enum to define fixed sets of selectable options.
 # Import SQLAlchemy tools to define database tables and columns.
 from enum import Enum as PythonEnum
@@ -32,21 +33,22 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 # Import the database foundation from database.py.
+# All database tables in this file are based on Base.
 from database.database import Base
 
 
 # ============================================================
 # 1. FIXED PROFILE OPTIONS
 # ============================================================
-# These definitions establish which options are available
-# for certain fields in a student profile.
+# These are predefined options for certain student profile fields, such as:
+# gender, working style and study level.
 #
-# Using predefined options prevents inconsistent values
-# such as different spellings for the same selection.
+# Using predefined options prevents inconsistent values such as different spellings for the same selection.
+# They ensure that students can only select from the options defined.
 # ============================================================
 
 
-# Gender options available when creating a student profile.
+# Gender options available when creating a student profile
 class GenderOptions(PythonEnum):
     MALE = "male"
     FEMALE = "female"
@@ -54,66 +56,57 @@ class GenderOptions(PythonEnum):
     PREFER_NOT_TO_SAY = "prefer not to say"
 
 
-# Preferred working style of a student.
+# Options describing how a student prefers to work
 class WorkStyleOptions(PythonEnum):
     ALONE = "I prefer working alone"
     GROUP = "I prefer working with others"
     BOTH = "I enjoy both equally"
 
 
-# Indicates whether a student is participating
-# in an exchange programme.
+# Indicates whether a student is participating in an exchange programme
 class ExchangeOptions(PythonEnum):
     YES = "yes"
     NO = "no"
 
 
-# Available study levels at the University of St. Gallen.
+# Available study levels at the University of St. Gallen
+# These options are also used to categorise study programmes with their mandatory courses
 class StudyLevelOptions(PythonEnum):
     ASSESSMENT = "Assessment"
     BACHELOR = "Bachelor"
     MASTER = "Master"
 
 
-
-
 # ============================================================
 # 2. INTERESTS TABLE
 # ============================================================
-# This table contains all interests that students can select
-# when creating their HSG Connect profiles.
+# This table contains all interests that students can select when creating their profiles
 #
 # Each interest is stored only once in this table.
-# Multiple students can select the same interest.
-# This avoids storing duplicate interest names in the database.
+# Multiple students can select the same interest. For example, several students can select "Music".
 # ============================================================
 
 class Interest(Base):
-
     # Name of the database table
     __tablename__ = "interests"
 
-    # Unique identification number for each interest.
-    # The database generates this number automatically.
+    # Unique identification number for each interest
+    # The database generates this number automatically
     interest_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
-    # Name of the interest displayed to students.
-    # Each interest must have a name.
+    # Name of the interest displayed in the frontend
+    # Each interest must have a name and can only be stored once
     interest_name = Column(String, unique=True, nullable=False)
-
-
 
 
 # ============================================================
 # 3. LANGUAGES TABLE
 # ============================================================
-# This table contains all languages that students can select
-# when creating their HSG Connect profiles.
+# This table contains all languages that students can select when creating their profiles
 #
 # Each language is stored only once.
 # Multiple students can select the same language.
-# This allows students to find others who speak
-# the same languages.
+# This allows students to find others who speak the same languages.
 # ============================================================
 
 class Language(Base):
@@ -121,30 +114,24 @@ class Language(Base):
     # Name of the database table
     __tablename__ = "languages"
 
-    # Unique identification number for each language.
-    # The database generates this number automatically.
+    # Unique identification number for each language
+    # The database generates this number automatically
     language_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
-    # Name of the language displayed to students.
-    # Each language must have a name and can only be stored once.
+    # Name of the language displayed in the frontend
+    # Each language must have a name and can only be stored once
     language_name = Column(String, unique=True, nullable=False)
-
-
-
 
 
 # ============================================================
 # 4. GOALS TABLE
 # ============================================================
-# This table stores the reasons why students are looking
-# to connect with other students on HSG Connect.
+# This table stores the reasons why students are looking to connect with other students from HSG
 #
-# In the frontend, students will see the question:
-# "Why are you looking for friends?"
+# In the frontend, the User will see the question: "Why are you looking for friends?"
 #
-# Students can select multiple goals that describe what
-# they are looking for. Each available goal is stored only
-# once in this table and can be selected by multiple students.
+# Students can select multiple goals that describe what they are looking for. 
+# Each available goal is stored only once in this table and can be selected by multiple students.
 # ============================================================
 
 class Goal(Base):
@@ -152,22 +139,19 @@ class Goal(Base):
     # Name of the database table
     __tablename__ = "goals"
 
-    # Unique identification number for each goal.
-    # The database generates this number automatically.
+    # Unique identification number for each goal
+    # The database generates this number automatically
     goal_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
-    # Description of the goal displayed to students.
-    # Each goal must have a unique name.
+    # Description of the goal displayed in the frontend
+    # Each goal must have a unique name
     goal_name = Column(String, unique=True, nullable=False)
-
-
-
 
 
 # ============================================================
 # 5. AVAILABILITY SLOTS TABLE
 # ============================================================
-# This table defines all possible combinations of weekdays
+# This table defines all possible combinations of weekdays 
 # and time periods that students can select in their profiles.
 #
 # The frontend allows students to indicate when they are
@@ -179,8 +163,7 @@ class Goal(Base):
 # Monday - Afternoon
 # Tuesday - Evening
 #
-# With 7 weekdays and 4 time periods, there are 28 possible
-# availability slots.
+# With 7 weekdays and 4 time periods, there are 28 possible availability slots.
 # ============================================================
 
 class AvailabilitySlot(Base):
@@ -188,36 +171,30 @@ class AvailabilitySlot(Base):
     # Name of the database table
     __tablename__ = "availability_slots"
 
-    # Unique identification number for each availability slot.
-    # The database generates this number automatically.
+    # Unique identification number for each availability slot
+    # The database generates this number automatically
     slot_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
     # Weekday of the availability slot.
-    # Possible values: Monday, Tuesday, Wednesday, Thursday,
-    # Friday, Saturday or Sunday.
+    # Possible values: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday or Sunday.
     day = Column(String, nullable=False)
 
-    # Time period of the availability slot.
+    # Time period of the availability slot
     # Possible values: Morning, Lunch break, Afternoon or Evening.
     time_slot = Column(String, nullable=False)
 
-    # Prevents the same weekday and time period combination
-    # from being stored more than once.
+    # Prevents the same weekday and time period combination from being stored more than once.
     __table_args__ = (
         UniqueConstraint("day", "time_slot"),
     )
 
 
-
-
 # ============================================================
 # 6. PROGRAMMES TABLE
 # ============================================================
-# This table stores the degree programmes offered at the
-# University of St. Gallen (HSG).
+# This table stores the degree programmes offered at the University of St. Gallen (HSG).
 #
-# Each programme is stored only once and can be assigned
-# to multiple student profiles.
+# Each programme is stored only once and can be assigned to multiple student profiles.
 #
 # The table also records the study level of each programme,
 # such as Assessment, Bachelor or Master.
@@ -228,33 +205,30 @@ class Programme(Base):
     # Name of the database table
     __tablename__ = "programmes"
 
-    # Unique identification number for each programme.
-    # The database generates this number automatically.
+    # Unique identification number for each programme
+    # The database generates this number automatically
     programme_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
-    # Official name of the degree programme.
-    # Bachelor BLE and Master MLE are examples of programme names, that share the same abbreviation. Therefore, programme names are not unique.
+    # Official name of the degree programme
+    # Programme names do not have to be unique
+    # The study level is used to distinguish programmes with the same name at different study levels e.g. BLE and MLE
     programme_name = Column(String, nullable=False)
 
-    # Official or commonly used abbreviation of the programme.
-    # This field is optional because not every programme
-    # necessarily has an abbreviation.
+    # Official or commonly used abbreviation of the programme
+    # This field is optional because not every programme necessarily has an abbreviation
     programme_code = Column(String, nullable=True)
 
-    # Study level to which the programme belongs.
-    # Possible values are defined in StudyLevelOptions above.
+    # Study level to which the programme belongs
+    # The available options are defined in StudyLevelOptions above
     study_level = Column(Enum(StudyLevelOptions), nullable=False)
 
 
 # ============================================================
 # 7. COURSES TABLE
 # ============================================================
-# This table stores the courses offered by the University
-# of St. Gallen.
+# This table stores the courses offered by the University of St. Gallen
 #
-# Students can select the courses they are currently taking
-# in their HSG Connect profile.
-# Only active courses will be available for selection.
+# Students can select the courses they are currently taking when creating their profiles
 # ============================================================
 
 class Course(Base):
@@ -274,7 +248,7 @@ class Course(Base):
         nullable=True
     )
 
-    # Official name of the course
+    # Official name of the course displayed in the frontend
     course_name = Column(
         String,
         nullable=False
@@ -294,16 +268,20 @@ class Course(Base):
     )
 
 
-
-
 # ============================================================
 # 8. STUDENTS TABLE
 # ============================================================
 # This table stores the basic information about each student.
 #
-# Every student has one profile in HSG Connect.
-# Each student belongs to one study programme.
-# The programme_id connects the student to the Programmes table.
+# It stores the basic information for every student profile, such as:
+# - name
+# - age
+# - gender
+# - semester
+# - working style
+
+# Every student has one profile in HSG Connect
+# Each student belongs to one study programme
 # ============================================================
 
 class Student(Base):
@@ -336,6 +314,7 @@ class Student(Base):
     )
 
     # Gender selected by the student
+    # The available options are defined in GenderOptions above
     gender = Column(
         Enum(GenderOptions),
         nullable=False
@@ -355,12 +334,14 @@ class Student(Base):
     )
 
     # Preferred way of working with other students
+    # The available options are defined in WorkStyleOptions above
     work_style = Column(
         Enum(WorkStyleOptions),
         nullable=False
     )
 
     # Connects the student to their study programme
+    # The value refers to the programme_id in the Programmes table
     programme_id = Column(
         Integer,
         ForeignKey("programmes.programme_id"),
@@ -405,10 +386,9 @@ class Student(Base):
 # ============================================================
 # 9. STUDENT COURSES ASSOCIATION TABLE
 # ============================================================
-# This table connects students with the courses they attend.
+# This table connects students with the courses they attend
 #
-# One student can attend multiple courses.
-# One course can be attended by multiple students.
+# One student can attend multiple courses, and the same course can be selected by many different students
 #
 # Each row represents one student-course combination.
 # ============================================================
@@ -417,7 +397,7 @@ student_courses = Table(
     "student_courses",
     Base.metadata,
 
-    # Identifies the student
+    # Identifies the student who selected the course
     Column(
         "student_id",
         Integer,
@@ -425,7 +405,7 @@ student_courses = Table(
         primary_key=True
     ),
 
-    # Identifies the course
+    # Identifies the selected course
     Column(
         "course_id",
         Integer,
@@ -438,11 +418,12 @@ student_courses = Table(
 # ============================================================
 # 10. PROGRAMME COURSES ASSOCIATION TABLE
 # ============================================================
-# This table connects study programmes with their mandatory
-# courses for a specific academic year.
+# This table connects study programmes with their mandatory courses
 #
 # One programme can have multiple mandatory courses.
 # One course can belong to multiple study programmes.
+#
+# Each row represents one programme-course combination.
 # ============================================================
 
 # Association table linking study programmes to their mandatory courses
@@ -458,8 +439,9 @@ programme_courses = Table(
         primary_key=True),
 )
 
+
 # ============================================================
-# 10. STUDENT INTERESTS ASSOCIATION TABLE
+# 11. STUDENT INTERESTS ASSOCIATION TABLE
 # ============================================================
 # This table connects students with their interests.
 #
@@ -491,9 +473,8 @@ student_interests = Table(
 )
 
 
-
 # ============================================================
-# 11. STUDENT LANGUAGES ASSOCIATION TABLE
+# 12. STUDENT LANGUAGES ASSOCIATION TABLE
 # ============================================================
 # This table connects students with the languages they speak.
 #
@@ -525,12 +506,10 @@ student_languages = Table(
 )
 
 
-
-
 # ============================================================
-# 12. STUDENT GOALS ASSOCIATION TABLE
+# 13. STUDENT GOALS ASSOCIATION TABLE
 # ============================================================
-# This table connects students with their selected goals.
+# This table connects students with their selected social goals.
 #
 # One student can select multiple goals.
 # One goal can be selected by multiple students.
@@ -560,13 +539,10 @@ student_goals = Table(
 )
 
 
-
-
 # ============================================================
-# 13. STUDENT AVAILABILITY ASSOCIATION TABLE
+# 14. STUDENT AVAILABILITY ASSOCIATION TABLE
 # ============================================================
-# This table connects students with their available
-# weekdays and time periods.
+# This table connects students with the days and time periods when they are available to meet
 #
 # One student can select multiple availability slots.
 # One availability slot can be selected by multiple students.
@@ -596,9 +572,8 @@ student_availability = Table(
 )
 
 
-
 # ============================================================
-# 14. CONTACT REQUESTS TABLE
+# 15. CONTACT REQUESTS TABLE
 # ============================================================
 # Stores the "Contact this person" requests that a student
 # sends to one of their matches.
@@ -632,7 +607,6 @@ class ContactRequest(Base):
     __table_args__ = (
         UniqueConstraint("from_student_id", "to_student_id"),
     )
-
 
 
 # ============================================================

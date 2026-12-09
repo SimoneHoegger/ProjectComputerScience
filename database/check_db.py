@@ -1,24 +1,25 @@
-
-# ============================================================
-# CHECK DATABASE - HSG CONNECT
-# ============================================================
-# This file checks the completeness and consistency of the
-# HSG Connect database.
+# ############################################################
+# CHECK DATABASE
+# ############################################################
+# This file checks the completeness and consistency of the database.
 #
 # It performs read-only checks. It does NOT:
-# - Insert new records.
-# - Update existing records.
-# - Delete records.
+# - Insert new records
+# - Update existing records
+# - Delete records
 #
 # The checks cover:
-# 1. Database record counts.
-# 2. Profile completeness.
-# 3. Language distribution.
-# 4. Age and semester ranges.
-# 5. Course assignments.
-# 6. Duplicate profile assignments.
-# 7. Student distribution across study levels and programmes.
-# ============================================================
+# 1. Database record counts
+# 2. Profile completeness
+# 3. Language distribution
+# 4. Age and semester ranges
+# 5. Course assignments
+# 6. Duplicate profile assignments
+# 7. Student distribution across study levels and programmes
+
+# The script is used to verify that the database was populated
+# correctly by the other database scripts.
+# ############################################################
 
 
 # ------------------------------------------------------------
@@ -54,6 +55,7 @@ from database.models import (
 # the HSG Connect profile generator.
 #
 # They are not official HSG admission or study regulations.
+# The checks compare the generated database records against these predefined values.
 # ------------------------------------------------------------
 
 LANGUAGE_DISTRIBUTION = {
@@ -81,6 +83,8 @@ PROFILE_RANGES = {
 # ------------------------------------------------------------
 # 3. HELPER FUNCTIONS
 # ------------------------------------------------------------
+# These functions perform recurring database checks.
+# Keeping them separate avoids repeating the same queries throughout the main script.
 
 def count_students_with_assignments(db, association_table):
     """
@@ -148,7 +152,7 @@ def print_check(description, passed, details=""):
 # ------------------------------------------------------------
 # 4. OPEN DATABASE SESSION
 # ------------------------------------------------------------
-
+# A database session is needed to retrieve the records and execute the checks.
 db = SessionLocal()
 
 
@@ -157,6 +161,11 @@ try:
     # --------------------------------------------------------
     # 5. COUNT DATABASE RECORDS
     # --------------------------------------------------------
+    # Count the records in the main database tables and the
+    # connections stored in the association tables.
+    #
+    # These numbers provide an overview of the database and
+    # help identify missing or unexpectedly empty tables.
 
     interest_count = db.query(Interest).count()
     language_count = db.query(Language).count()
@@ -206,6 +215,9 @@ try:
     # --------------------------------------------------------
     # 6. COUNT STUDENTS PER STUDY LEVEL
     # --------------------------------------------------------
+    # Count how many students belong to each study level.
+    #
+    # The study level is stored in the Programme table, so the Student and Programme tables must be joined.
 
     assessment_count = db.query(Student).join(Programme).filter(
         Programme.study_level == StudyLevelOptions.ASSESSMENT
@@ -223,6 +235,10 @@ try:
     # --------------------------------------------------------
     # 7. COUNT STUDENTS PER PROGRAMME
     # --------------------------------------------------------
+    # Count how many students belong to each individual study programme.
+    #
+    # An outer join is used so that programmes without any
+    # assigned students are also included in the result.
 
     programme_distribution = db.query(
         Programme,
@@ -241,6 +257,8 @@ try:
     # --------------------------------------------------------
     # 8. CHECK PROFILE COMPLETENESS
     # --------------------------------------------------------
+    # Check whether every student has the required profile
+    # information and at least one assignment in each preference category.
 
     # Count students with a value in each individual field.
 
@@ -292,6 +310,7 @@ try:
     )
 
     # Count all assignments in the profile association tables.
+    # These numbers represent individual connections, not the number of students.
 
     interest_assignment_count = count_assignments(
         db,
@@ -320,9 +339,9 @@ try:
     # Every student must speak German or English.
     #
     # The expected distribution is:
-    # - 70% German and English.
-    # - 20% English only.
-    # - 10% German, English and additional languages.
+    # - 70% German and English
+    # - 20% English only
+    # - 10% German, English and additional languages
     # --------------------------------------------------------
 
     student_ids = [
@@ -454,6 +473,9 @@ try:
     #
     # This query finds assignments for which no matching
     # programme-course combination exists.
+    #
+    # The outer join makes it possible to identify assignments
+    # without a matching programme-course link.
     # --------------------------------------------------------
 
     invalid_course_assignments = db.execute(
@@ -510,6 +532,7 @@ try:
     # --------------------------------------------------------
     # 13. DISPLAY DATABASE RECORD COUNTS
     # --------------------------------------------------------
+    # Print the total number of records and assignments retrieved in the earlier checks.
 
     print("========================================")
     print("HSG CONNECT - DATABASE CHECK")
@@ -535,7 +558,7 @@ try:
     # --------------------------------------------------------
     # 14. DISPLAY PROFILE COMPLETENESS
     # --------------------------------------------------------
-
+    # Show how many students have a value in each profile field or at least one assignment in each preference category.
     print("\nProfile completeness:")
     print("----------------------------------------")
 
@@ -563,6 +586,8 @@ try:
     # --------------------------------------------------------
     # 15. DISPLAY TOTAL PROFILE ASSIGNMENTS
     # --------------------------------------------------------
+    # Show the total number of individual connections in each
+    # profile preference association table.
 
     print("\nTotal profile assignments:")
 
@@ -575,7 +600,9 @@ try:
     # --------------------------------------------------------
     # 16. DISPLAY LANGUAGE DISTRIBUTION
     # --------------------------------------------------------
-
+    # Compare the actual number of students in each language
+    # group with the expected number.
+    # --------------------------------------------------------
     print("\nLanguage distribution:")
     print("----------------------------------------")
 
@@ -603,6 +630,8 @@ try:
     # --------------------------------------------------------
     # 17. DISPLAY STUDY LEVEL DISTRIBUTION
     # --------------------------------------------------------
+    # Show the number of students in each study level and
+    # compare it with the expected synthetic distribution.
 
     print("\nStudents per study level:")
 
@@ -614,6 +643,8 @@ try:
     # --------------------------------------------------------
     # 18. DISPLAY PROGRAMME DISTRIBUTION
     # --------------------------------------------------------
+    # Show how many students are assigned to each programme.
+    # Programmes without students are also displayed.
 
     print("\nStudents per programme:")
 
@@ -629,6 +660,9 @@ try:
     # --------------------------------------------------------
     # 19. DISPLAY ALL PROGRAMMES
     # --------------------------------------------------------
+    # List every programme stored in the database.
+    # This makes it possible to check the programme names,
+    # codes and study levels independently of student counts.
 
     print("\nAll programmes in database:")
 
@@ -797,5 +831,5 @@ try:
 
 finally:
 
-    # Always close the database session after checking.
+    # Always close the database session after checking
     db.close()

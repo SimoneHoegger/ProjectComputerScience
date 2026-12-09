@@ -1,16 +1,14 @@
-
-# ============================================================
-# SEED PROGRAMMES - HSG CONNECT
-# ============================================================
-# This file inserts all HSG study programmes into the database.
+# ############################################################
+# This file inserts all HSG study programmes into the database
 #
 # The programme names are stored in English.
 # Official programme abbreviations are retained.
 #
 # The programmes are divided into three study levels:
-# Assessment, Bachelor and Master.
-# ============================================================
+# Assessment, Bachelor and Master
+# ############################################################
 
+# Import the function used to connect to the database
 from database.database import SessionLocal
 from database.models import Programme, StudyLevelOptions
 
@@ -22,7 +20,7 @@ from database.models import Programme, StudyLevelOptions
 programmes = [
 
     # --------------------------------------------------------
-    # ASSESSMENT
+    # 1a. ASSESSMENT
     # --------------------------------------------------------
 
     {
@@ -47,7 +45,7 @@ programmes = [
     },
     
     # --------------------------------------------------------
-    # BACHELOR
+    # 1b. BACHELOR
     # --------------------------------------------------------
 
     {
@@ -87,7 +85,7 @@ programmes = [
     },
     
     # --------------------------------------------------------
-    # MASTER
+    # 1c. MASTER
     # --------------------------------------------------------
 
     {
@@ -172,34 +170,37 @@ programmes = [
 # 2. INSERT PROGRAMMES INTO THE DATABASE
 # ------------------------------------------------------------
 
+# Open a database session to check existing programmes
+# and insert any programmes that are still missing.
 db = SessionLocal()
 
 try:
 
-    # Check whether each programme already exists.
-    # If it exists, it will not be inserted again.
+    # Go through all programmes defined above
     for programme_data in programmes:
 
+        # Check whether a programme with this abbreviation and study level is already stored in the database.
         existing_programme = db.query(Programme).filter_by(
             programme_code=programme_data["programme_code"],
             study_level=programme_data["study_level"]
         ).first()
 
+        # Only add the programme if it does not already exist
         if existing_programme is None:
             db.add(Programme(**programme_data))
 
-    # Save all new programmes to the database.
+    # Save all new programmes to the database permanently
     db.commit()
 
     print("HSG study programmes inserted successfully!")
 
 except Exception:
 
-    # Undo all changes if an error occurs.
+    # Undo all changes made during this session if an error occurs
     db.rollback()
     raise
 
 finally:
 
-    # Close the database session.
+    # Close the database session
     db.close()

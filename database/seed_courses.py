@@ -1,7 +1,17 @@
+############################################################
+# This file inserts the predefined courses into the database and connects them to their corresponding study programmes.
+#
+# Each course is stored only once in the Courses table.
+# The Programme-Course association table records which courses belong to which study programmes.
+#
+# This allows the app to keep course information separate from programme information while still linking them together.
+############################################################
+
 # Import the database session
 from database.database import SessionLocal
 
-# Import the database models
+# Import the database tables and study level options needed
+# to create courses and connect them to study programmes
 from database.models import (
     Programme,
     Course,
@@ -10,14 +20,25 @@ from database.models import (
 )
 
 
+
+# This function makes sure that a course exists in the database and is connected to the correct study programme.
+#
+# It receives:
+# - db: The active database session.
+# - programme_code: The abbreviation of the study programme.
+# - course_name: The name of the course.
+# - study_level: The study level of the course.
+#
+# If the course or its programme assignment already exists, it is not added again.
 def add_course_to_programme(db, programme_code, course_name, study_level):
 
-    # Find the study programme using its unique code
+    # Find the study programme using its abbreviation
     programme = db.query(Programme).filter(
         Programme.programme_code == programme_code
     ).first()
 
-    # Stop if the programme does not exist
+    # Stop the processif the programme does not exist or acnnot be found
+    # A course must be linked to an existing study programme
     if programme is None:
         raise ValueError(f"Programme not found: {programme_code}")
 
@@ -58,6 +79,10 @@ def add_course_to_programme(db, programme_code, course_name, study_level):
 # ============================================================
 # 1. ASSESSMENT COURSES
 # ============================================================
+# This section lists the courses assigned to each Assessment programme.
+#
+# Each entry contains the programme abbreviation, its study
+# level and a list of courses belonging to that programme.
 
 COURSES = [
     {
@@ -116,6 +141,7 @@ COURSES = [
 # ========================================================
 # 2. BACHELOR COURSES
 # ========================================================
+# This section lists the courses assigned to each Bachelor programme
 
 {
     "programme_code": "BBWL",
@@ -211,6 +237,7 @@ COURSES = [
 # ========================================================
 # 3. MASTER COURSES
 # ========================================================
+# This section lists the courses assigned to each Master programme
 
 {
     "programme_code": "MACFin",
@@ -360,7 +387,14 @@ COURSES = [
 ]
 
 
-
+# ============================================================
+# 4. IMPORT COURSES INTO THE DATABASE
+# ============================================================
+# This function processes all entries in the COURSES list
+#
+# For each programme, it goes through its courses and calls
+# add_course_to_programme() to make sure that every course exists and is connected to the correct programme
+# ============================================================
 
 def seed_courses():
 
@@ -368,13 +402,13 @@ def seed_courses():
     db = SessionLocal()
 
     try:
-        # Go through every study programme
+        # Go through every study programme defined above
         for programme_data in COURSES:
 
             programme_code = programme_data["programme_code"]
             study_level = programme_data["study_level"]
 
-            # Go through every mandatory course of this programme
+            # Go through every mandatory course listed for this programme
             for course_name in programme_data["courses"]:
 
                 add_course_to_programme(
@@ -396,7 +430,7 @@ def seed_courses():
         raise
 
     finally:
-        # Always close the database session
+        # Always close the database session after the import is complete
         db.close()
 
 

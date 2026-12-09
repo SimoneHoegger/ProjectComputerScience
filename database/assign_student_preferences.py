@@ -1,9 +1,7 @@
-
-# ============================================================
-# ASSIGN STUDENT PREFERENCES - HSG CONNECT
-# ============================================================
-# This file assigns random interests, languages, goals and
-# availability slots to the 2'000 fictional student profiles.
+# ############################################################
+# ASSIGN STUDENT PREFERENCES
+# ############################################################
+# This file assigns random interests, languages, goals and availability slots to the 2'000 fictional student profiles.
 #
 # The student profiles already exist in the database.
 # This script only adds the missing profile assignments.
@@ -15,7 +13,7 @@
 # - Create new selection options.
 #
 # Each student receives assignments in all four categories.
-# ============================================================
+# ############################################################
 
 
 # ------------------------------------------------------------
@@ -43,8 +41,7 @@ from database.models import (
 # 2. CONFIGURATION
 # ------------------------------------------------------------
 # These settings define how many options each student receives.
-# They can be adjusted later without changing the assignment
-# logic below.
+# They can be adjusted later without changing the assignment logic below.
 # ------------------------------------------------------------
 
 MIN_INTERESTS = 2
@@ -71,10 +68,10 @@ ENGLISH_ONLY_SHARE = 0.20
 # ------------------------------------------------------------
 # 3. LOAD AVAILABLE OPTIONS FROM THE DATABASE
 # ------------------------------------------------------------
-# The options were previously inserted by seed_db.py.
+# The selection options were previously inserted by seed_db.py.
 #
-# This function retrieves all available options so that the
-# script can randomly assign them to existing students.
+# This function retrieves all available options so that the script can randomly assign them to existing students.
+# It also identifies the language records needed for the predefined language distribution.
 # ------------------------------------------------------------
 
 def load_profile_options(db):
@@ -85,8 +82,7 @@ def load_profile_options(db):
     availability_slots = db.query(AvailabilitySlot).all()
 
     # Identify the German and English language records.
-    # The language names are compared without considering
-    # uppercase or lowercase letters.
+    # The language names are compared without considering uppercase or lowercase letters.
     german = next(
         (language for language in languages
          if language.language_name.lower() == "german"),
@@ -99,14 +95,13 @@ def load_profile_options(db):
         None
     )
 
-    # All remaining languages can be used as additional
-    # languages for the multilingual student group.
+    # All remaining languages can be used as additional languages for the multilingual student group
     additional_languages = [
         language for language in languages
         if language not in [german, english]
     ]
 
-    # Make sure that all required selection options exist.
+    # Make sure that all required selection options exist
     if not interests:
         raise ValueError("No interests found in the database.")
 
@@ -126,8 +121,7 @@ def load_profile_options(db):
             "No additional languages found in the database."
         )
 
-    # Check whether enough options exist for the configured
-    # minimum and maximum number of assignments.
+    # Check whether enough options exist for the configured minimum and maximum number of assignments
     if len(interests) < MIN_INTERESTS:
         raise ValueError("Not enough interests available.")
 
@@ -153,8 +147,7 @@ def load_profile_options(db):
 # Every student must speak German or English.
 #
 # The distribution is created before assigning languages.
-# This ensures that the intended percentages are respected
-# across the complete group of students.
+# This ensures that the intended percentages are respected across the complete group of students.
 #
 # The language profiles are:
 # - German and English
@@ -172,7 +165,7 @@ def create_language_distribution(number_of_students):
         number_of_students * ENGLISH_ONLY_SHARE
     )
 
-    # All remaining students belong to the multilingual group.
+    # All remaining students belong to the multilingual group
     additional_language_count = (
         number_of_students
         - german_english_count
@@ -195,8 +188,7 @@ def create_language_distribution(number_of_students):
 # ------------------------------------------------------------
 # 5. ASSIGN PROFILE OPTIONS TO ONE STUDENT
 # ------------------------------------------------------------
-# This function randomly selects the options that one student
-# receives in each profile category.
+# This function randomly selects the options that one student receives in each profile category.
 #
 # random.sample() selects different options without duplicates.
 # ------------------------------------------------------------
@@ -211,7 +203,7 @@ def create_student_preferences(
     availability_slots
 ):
 
-    # Randomly select between 2 and 5 interests.
+    # Randomly select between 2 and 5 interests
     selected_interests = random.sample(
         interests,
         k=random.randint(
@@ -220,8 +212,7 @@ def create_student_preferences(
         )
     )
 
-    # Assign languages according to the predefined language
-    # profile created for this student.
+    # Assign languages according to the predefined language profile created for this student.
     if language_profile == "GERMAN_ENGLISH":
 
         selected_languages = [german, english]
@@ -232,8 +223,8 @@ def create_student_preferences(
 
     else:
 
-        # Multilingual students always speak German and English.
-        # They also receive one or two additional languages.
+        # Multilingual students always speak German and English
+        # They also receive one or two additional languages
         number_of_additional_languages = random.randint(
             1,
             min(2, len(additional_languages))
@@ -247,7 +238,7 @@ def create_student_preferences(
             )
         )
 
-    # Randomly select between 1 and 3 goals.
+    # Randomly select between 1 and 3 goals
     selected_goals = random.sample(
         goals,
         k=random.randint(
@@ -256,7 +247,7 @@ def create_student_preferences(
         )
     )
 
-    # Randomly select between 2 and 6 availability slots.
+    # Randomly select between 2 and 6 availability slots
     selected_availability = random.sample(
         availability_slots,
         k=random.randint(
@@ -285,12 +276,12 @@ def create_student_preferences(
 
 def assign_student_preferences():
 
-    # Open a database session to read and write database records.
+    # Open a database session to read and write database records
     db = SessionLocal()
 
     try:
 
-        # Load all existing student profiles.
+        # Load all existing student profiles
         students = db.query(Student).all()
 
         if not students:
@@ -298,9 +289,8 @@ def assign_student_preferences():
                 "No student profiles found. Generate students first."
             )
 
-        # Check whether preference assignments already exist.
-        # This prevents the script from accidentally assigning
-        # the same categories a second time.
+        # Check whether preference assignments already exist
+        # This prevents the script from accidentally assigning the same categories a second time.
         association_tables = [
             student_interests,
             student_languages,
@@ -320,7 +310,7 @@ def assign_student_preferences():
                     "The script has been stopped to prevent duplicates."
                 )
 
-        # Load the available options from the database.
+        # Load the available options from the database
         (
             interests,
             german,
@@ -330,25 +320,26 @@ def assign_student_preferences():
             availability_slots
         ) = load_profile_options(db)
 
-        # Create the language distribution for all students.
+        # Create the language distribution for all students
         language_profiles = create_language_distribution(
             len(students)
         )
 
-        # Prepare lists containing all assignments.
-        # Each list will later be inserted into its association table.
+        # Prepare lists containing all assignments
+        # Each list will later be inserted into its association table
         interest_assignments = []
         language_assignments = []
         goal_assignments = []
         availability_assignments = []
 
-        # Process every existing student individually.
+        # Process every existing student individually
+        # Each student receives one language profile from the shuffled distribution created above
         for student, language_profile in zip(
             students,
             language_profiles
         ):
 
-            # Generate random preferences for this student.
+            # Generate random preferences for this student
             (
                 selected_interests,
                 selected_languages,
@@ -364,32 +355,28 @@ def assign_student_preferences():
                 availability_slots
             )
 
-            # Create the database links between the student
-            # and each selected interest.
+            # Create the database links between the student and each selected interest
             for interest in selected_interests:
                 interest_assignments.append({
                     "student_id": student.student_id,
                     "interest_id": interest.interest_id
                 })
 
-            # Create the database links between the student
-            # and each selected language.
+            # Create the database links between the student and each selected language
             for language in selected_languages:
                 language_assignments.append({
                     "student_id": student.student_id,
                     "language_id": language.language_id
                 })
 
-            # Create the database links between the student
-            # and each selected goal.
+            # Create the database links between the student and each selected goal
             for goal in selected_goals:
                 goal_assignments.append({
                     "student_id": student.student_id,
                     "goal_id": goal.goal_id
                 })
 
-            # Create the database links between the student
-            # and each selected availability slot.
+            # Create the database links between the student and each selected availability slot
             for slot in selected_availability:
                 availability_assignments.append({
                     "student_id": student.student_id,

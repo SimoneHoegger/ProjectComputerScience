@@ -1,9 +1,15 @@
-# ============================================================
-# HSG CONNECT - ASSIGN COURSES TO EXISTING STUDENTS
-# ============================================================
-# This script randomly assigns mandatory courses to students
-# who already exist in the database.
-# ============================================================
+# ############################################################
+# ASSIGN COURSES TO EXISTING STUDENTS
+# ############################################################
+#
+# This file assigns mandatory courses to student profiles that already exist in the database.
+#
+# The available courses depend on the student's study programme.
+# The script randomly selects between 4 and 7 courses from the courses associated with that programme.
+#
+# The selected courses are stored in the student_courses
+# association table, which connects individual students to their selected courses.
+# ############################################################
 
 
 # ------------------------------------------------------------
@@ -12,8 +18,11 @@
 
 import random
 
+# Provides the database session used to retrieve students, programmes and courses and to save the assignments.
 from database.database import SessionLocal
 
+# Imports the database models and association tables needed
+# to connect students with their study programmes and courses.
 from database.models import (
     Student,
     Programme,
@@ -25,6 +34,10 @@ from database.models import (
 # ------------------------------------------------------------
 # 2. GET MANDATORY COURSES FOR A PROGRAMME
 # ------------------------------------------------------------
+# Retrieve all courses that have been associated with a specific study programme.
+#
+# The programme_courses table connects study programmes with their available courses. 
+# The Course table contains the actual course information.
 
 def get_mandatory_courses(db, programme):
     """
@@ -46,8 +59,12 @@ def get_mandatory_courses(db, programme):
     return available_courses
 
 # ------------------------------------------------------------
-# Check MANDATORY COURSES PER PROGRAMME
+# 2a.CHECK MANDATORY COURSES PER PROGRAMME
 # ------------------------------------------------------------
+# Display how many courses are associated with each study programme in the database.
+#
+# This function only retrieves and displays information.
+# It does not create or change any course assignments.
 
 def check_courses_per_programme():
     """
@@ -77,8 +94,12 @@ def check_courses_per_programme():
         db.close()
 
 # ------------------------------------------------------------
-# DRY RUN - CHECK STUDENT COURSE ASSIGNMENTS
+# 2b. DRY RUN - CHECK STUDENT COURSE ASSIGNMENTS
 # ------------------------------------------------------------
+# Simulate the course assignment process without saving any new assignments to the database.
+#
+# This makes it possible to check how many assignments could be created before running the actual assignment.
+# Existing student-course assignments are left unchanged.
 
 def dry_run_course_assignments():
     """
@@ -156,11 +177,17 @@ def dry_run_course_assignments():
         print("=" * 50)
 
     finally:
+        # Close the database session without saving any changes
         db.close()
 
 # ------------------------------------------------------------
 # 3. RANDOMLY SELECT COURSES FOR A STUDENT
 # ------------------------------------------------------------
+# Select a random number of courses from the courses available
+# for a student's study programme.
+#
+# The function selects between 4 and 7 courses.
+# If fewer than 4 courses are available, all available courses are selected instead.
 
 def select_courses_for_student(available_courses):
     """
@@ -169,10 +196,12 @@ def select_courses_for_student(available_courses):
     all available courses are selected.
     """
 
+    # Return an empty list if the programme has no available courses
     if not available_courses:
         return []
 
     # Determine the minimum and maximum number of courses
+    # that can be selected based on the available course count
     min_courses = min(4, len(available_courses))
     max_courses = min(7, len(available_courses))
 
@@ -190,6 +219,10 @@ def select_courses_for_student(available_courses):
 # ------------------------------------------------------------
 # 4. ASSIGN COURSES TO AN EXISTING STUDENT
 # ------------------------------------------------------------
+# Assign courses to one student based on their study programme.
+#
+# Students who already have course assignments are skipped.
+# The selected courses are inserted into the student_courses association table, connecting the student with each course.
 
 def assign_courses_to_student(db, student):
     """
@@ -244,6 +277,10 @@ def assign_courses_to_student(db, student):
 # ------------------------------------------------------------
 # 5. ASSIGN COURSES TO ALL EXISTING STUDENTS
 # ------------------------------------------------------------
+# Run the assignment process for every student in the database.
+#
+# Students who already have course assignments are skipped.
+# All new assignments are saved together when the database session is committed.
 
 def assign_courses_to_all_students():
     """
@@ -285,7 +322,11 @@ def assign_courses_to_all_students():
 
 
 # ------------------------------------------------------------
-# 6. MAIN
+# 6. RUN THE COURSE ASSIGNMENT SCRIPT
+# ------------------------------------------------------------
+# The assignment process starts only when this file is executed directly.
+#
+# Importing functions from this file in another script does not automatically assign courses to students.
 # ------------------------------------------------------------
 
 if __name__ == "__main__":

@@ -1,22 +1,20 @@
-
-# ============================================================
-# PROFILE DISTRIBUTION - HSG CONNECT
-# ============================================================
-# This file defines how the 2,000 synthetic student profiles
-# are distributed across the different HSG study programmes.
+# ############################################################
+# This file defines how the 2'000 synthetic student profiles are distributed across the different HSG study programmes.
 #
-# The distribution is based on the student statistics
-# provided for HSG.
+# The distribution is based on HSG student statistics.
+# It determines how many profiles are generated for each programme within 
+# the Assessment, Bachelor and Master levels.
 #
 # Percentages are stored separately for each study level.
 # The profile generator will use these values later.
-# ============================================================
+# ############################################################
 
 from decimal import Decimal, ROUND_FLOOR
 
 # ------------------------------------------------------------
 # 1. DEFINE THE TOTAL NUMBER OF PROFILES
 # ------------------------------------------------------------
+# The database will contain 2'000 synthetic student profiles.
 
 TOTAL_PROFILES = 2000
 
@@ -24,6 +22,8 @@ TOTAL_PROFILES = 2000
 # ------------------------------------------------------------
 # 2. DEFINE THE NUMBER OF PROFILES PER STUDY LEVEL
 # ------------------------------------------------------------
+# These numbers determine how the 2,000 profiles are divided
+# between Assessment, Bachelor and Master students
 
 STUDY_LEVEL_COUNTS = {
     "Assessment": 506,
@@ -35,53 +35,56 @@ STUDY_LEVEL_COUNTS = {
 # ------------------------------------------------------------
 # 3. DEFINE ASSESSMENT DISTRIBUTION
 # ------------------------------------------------------------
-# The remaining 6.5% are assigned to Computer Science.
+# These percentages describe how Assessment students are
+# distributed across the four Assessment programmes.
+#
+# The percentages add up to 100%.
 
 ASSESSMENT_DISTRIBUTION = {
-    "ASSESSMENT-ES": 72.5,
-    "ASSESSMENT-IA": 8.0,
-    "ASSESSMENT-LAW": 13.0,
-    "ASSESSMENT-CS": 6.5
+    "ASSESSMENT-ES": 72.5,  # Assessment in Economic Sciences
+    "ASSESSMENT-IA": 8.0,   # Assessment in International Affairs
+    "ASSESSMENT-LAW": 13.0, # Assessment in Law
+    "ASSESSMENT-CS": 6.5    # Assessment in Computer Science
 }
-
 
 # ------------------------------------------------------------
 # 4. DEFINE BACHELOR DISTRIBUTION
 # ------------------------------------------------------------
-# The missing 5.6 percentage points are added to
-# the largest programme, Business Administration.
+# These percentages describe the distribution of Bachelor
+# students across the different Bachelor programmes.
+
 
 BACHELOR_DISTRIBUTION = {
-    "BBWL": 68.1,
-    "BVWL": 10.0,
-    "BIA": 7.9,
-    "BLE": 7.7,
-    "BLaw": 5.5,
-    "BCS": 0.8
+    "BBWL": 68.1,   # Bachelor in Business Administration
+    "BVWL": 10.0,   # Bachelor in Economics
+    "BIA": 7.9,     # Bachelor in International Affairs
+    "BLE": 7.7,     # Bachelor in Law and Economics
+    "BLaw": 5.5,    # Bachelor in Law
+    "BCS": 0.8      # Bachelor in Computer Science
 }
 
 
 # ------------------------------------------------------------
 # 5. DEFINE MASTER DISTRIBUTION
 # ------------------------------------------------------------
-# The missing 9 percentage points are added to
-# the largest programme, Accounting and Corporate Finance.
+# These percentages describe the distribution of Master
+# students across the different Master programmes.
 
 MASTER_DISTRIBUTION = {
-    "MACFin": 29.6,
-    "MBI": 12.5,
-    "MGM": 11.4,
-    "MBF": 10.7,
-    "MiMM": 5.5,
-    "MIA": 4.7,
-    "MLE": 4.6,
-    "SIM": 4.6,
-    "MLaw": 3.9,
-    "MEcon": 3.4,
-    "JMM": 2.8,
-    "MiQE/F": 2.2,
-    "MCS": 2.1,
-    "MIL": 2.0
+    "MACFin": 29.6, # Master in Accounting and Finance
+    "MBI": 12.5,    # Master in Business Innovation
+    "MGM": 11.4,    # Master in General Management
+    "MBF": 10.7,    # Master in Banking and Finance
+    "MiMM": 5.5,    # Master in Marketing Management
+    "MIA": 4.7,     # Master in International Affairs
+    "MLE": 4.6,     # Master in Law and Economics
+    "SIM": 4.6,     # Master in Strategy and International Management
+    "MLaw": 3.9,    # Master in Law
+    "MEcon": 3.4,   # Master in Economics
+    "JMM": 2.8,     # Joint Medical Master
+    "MiQE/F": 2.2,  # Master in Quantitative Economics and Finance
+    "MCS": 2.1,     # Master in Computer Science
+    "MIL": 2.0      # Master in International Law
 }
 
 
@@ -114,7 +117,7 @@ PROGRAMME_DISTRIBUTIONS = {
 
 def calculate_profile_counts(total_count, distribution):
 
-    # Check that all percentages add up to exactly 100%.
+    # Check that all percentages add up to exactly 100%
     total_percentage = sum(
         Decimal(str(percentage))
         for percentage in distribution.values()
@@ -126,7 +129,7 @@ def calculate_profile_counts(total_count, distribution):
             f"but they add up to {total_percentage}%."
         )
 
-    # Calculate the exact number of profiles for each programme.
+    # Calculate the exact number of profiles for each programme
     exact_counts = {
         programme_code: (
             Decimal(total_count)
@@ -136,7 +139,7 @@ def calculate_profile_counts(total_count, distribution):
         for programme_code, percentage in distribution.items()
     }
 
-    # Round every result down to a whole number.
+    # Round every result down to a whole number
     profile_counts = {
         programme_code: int(
             exact_count.to_integral_value(rounding=ROUND_FLOOR)
@@ -144,19 +147,19 @@ def calculate_profile_counts(total_count, distribution):
         for programme_code, exact_count in exact_counts.items()
     }
 
-    # Calculate how many profiles are still missing.
+    # Calculate how many profiles are still missing
     remaining_profiles = (
         total_count - sum(profile_counts.values())
     )
 
-    # Calculate the decimal remainder for each programme.
+    # Calculate the decimal remainder for each programme
     remainders = {
         programme_code: exact_count - profile_counts[programme_code]
         for programme_code, exact_count in exact_counts.items()
     }
 
-    # Sort programmes by their decimal remainder.
-    # Programmes with larger remainders receive extra profiles first.
+    # Sort programmes by their decimal remainder
+    # Programmes with larger remainders receive extra profiles first
     sorted_programmes = sorted(
         remainders,
         key=remainders.get,
@@ -193,6 +196,7 @@ MASTER_COUNTS = calculate_profile_counts(
 # ------------------------------------------------------------
 # 9. CHECK THE TOTAL NUMBER OF PROFILES
 # ------------------------------------------------------------
+# These assertions verify that the calculated profile counts match the intended totals
 
 assert sum(STUDY_LEVEL_COUNTS.values()) == TOTAL_PROFILES
 
@@ -204,6 +208,8 @@ assert sum(MASTER_COUNTS.values()) == STUDY_LEVEL_COUNTS["Master"]
 # ------------------------------------------------------------
 # 10. DISPLAY THE RESULTS
 # ------------------------------------------------------------
+# This section runs only when this file is started directly.
+# It prints the calculated number of profiles for every programme and the total number of profiles.
 
 if __name__ == "__main__":
 

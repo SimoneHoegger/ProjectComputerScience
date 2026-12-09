@@ -1,10 +1,17 @@
-# ============================================================
-# PROFILE GENERATOR - HSG CONNECT
-# ============================================================
-# This file generates synthetic student profiles for HSG Connect.
-# The generated profiles are fictional and do not represent
-# real HSG students.
-# ============================================================
+# ############################################################
+# This file generates fictional student profiles for the database. 
+# The profiles do NOT represent real HSG students.
+#
+# It creates student names and personal information such as:
+# - age, 
+# - gender, 
+# - semester, 
+# - exchange student status and 
+# - work style
+#
+# The number of profiles assigned to each study programme is
+# determined by the distributions defined in profile_distribution.py
+# ############################################################
 
 
 # ------------------------------------------------------------
@@ -13,8 +20,10 @@
 
 import random
 
+# Provides the database session used to read and save student data
 from database.database import SessionLocal
 
+# Imports the database models, predefined options and association tables from models.py
 from database.models import (
     Student,
     Programme,
@@ -26,6 +35,8 @@ from database.models import (
     programme_courses
 )
 
+# Imports the predefined number of profiles for each study level and programme
+# These values are calculated in profile_distribution.py
 from database.profile_distribution import (
     TOTAL_PROFILES,
     STUDY_LEVEL_COUNTS,
@@ -39,14 +50,9 @@ from database.profile_distribution import (
 # 2. SYNTHETIC NAME DATA
 # ------------------------------------------------------------
 # These lists contain fictional example names.
-# The generator randomly combines first names and last names.
-# ------------------------------------------------------------
-
-# ------------------------------------------------------------
-# 2. SYNTHETIC NAME DATA
-# ------------------------------------------------------------
-# A diverse collection of fictional first and last names.
-# Names are randomly combined to generate student profiles.
+# The generator randomly combines first names and last names to create student names.
+#
+# The names include a variety of linguistic and cultural backgrounds to make the synthetic student database more diverse.
 # ------------------------------------------------------------
 
 FIRST_NAMES = [
@@ -158,8 +164,9 @@ LAST_NAMES = [
 # ------------------------------------------------------------
 # 3. LOAD PROGRAMMES FROM DATABASE
 # ------------------------------------------------------------
-# Load all available programmes and organize them by their
-# study level and programme code.
+# Retrieve all study programmes that have already been inserted into the database by seed_programmes.py
+#
+# Store them in a dictionary so that each programme can be found using its study level and official programme code.
 # ------------------------------------------------------------
 
 def load_programmes(db):
@@ -170,6 +177,9 @@ def load_programmes(db):
 
     for programme in programmes:
 
+        # Use the study level and programme code together as the key.
+        # This identifies the programme that belongs to a specific
+        # study level and avoids relying on the programme name.
         key = (
             programme.study_level,
             programme.programme_code
@@ -183,14 +193,15 @@ def load_programmes(db):
 # ------------------------------------------------------------
 # 4. SELECT PROGRAMMES ACCORDING TO DISTRIBUTION
 # ------------------------------------------------------------
-# Select programmes randomly while respecting the calculated
-# number of profiles for each programme.
+# The number of entries for each programme comes from profile_distribution.py
+# The list is shuffled so that profiles are not generated in separate blocks by study level or programme.
 # ------------------------------------------------------------
 
 def create_programme_pool(programme_lookup):
 
     programme_pool = []
 
+    # Connect each study level to its calculated programme counts
     distributions = {
     StudyLevelOptions.ASSESSMENT: ASSESSMENT_COUNTS,
     StudyLevelOptions.BACHELOR: BACHELOR_COUNTS,
@@ -201,6 +212,7 @@ def create_programme_pool(programme_lookup):
 
         for programme_code, count in programme_counts.items():
 
+            # Find the corresponding programme in the database
             key = (study_level, programme_code)
 
             programme = programme_lookup.get(key)
@@ -217,8 +229,6 @@ def create_programme_pool(programme_lookup):
     return programme_pool
 
 
-
-
 # ------------------------------------------------------------
 # 5. GENERATE UNIQUE STUDENT NAMES
 # ------------------------------------------------------------
@@ -228,6 +238,7 @@ def create_programme_pool(programme_lookup):
 
 def generate_unique_name(used_names):
 
+    # Limit the number of attempts in case very few unused name combinations are left
     max_attempts = 1000
 
     for _ in range(max_attempts):
@@ -238,13 +249,12 @@ def generate_unique_name(used_names):
         full_name = (first_name, last_name)
 
         if full_name not in used_names:
-
+            # Remember this combination before returning it
             used_names.add(full_name)
 
             return first_name, last_name
 
     raise ValueError("Could not generate another unique student name.")
-
 
 
 # ------------------------------------------------------------
@@ -262,6 +272,8 @@ def generate_profile_information(study_level):
 
     study_level_name = study_level.value
 
+    # Set an age range according to the student's study level
+    # The ranges are based on typical ages for students in each study level
     if study_level_name == "Assessment":
         age = random.randint(17, 25)
 
@@ -271,13 +283,14 @@ def generate_profile_information(study_level):
     else:
         age = random.randint(21, 35)
 
-    # Randomly select gender.
+    # Randomly select one of the predefined gender options (see models.py)
     gender = random.choice(list(GenderOptions))
 
     # Randomly select preferred work style.
     work_style = random.choice(list(WorkStyleOptions))
 
     # Randomly determine whether the student is an exchange student.
+    # The weighting is set to 15% for exchange students and 85% for non-exchange students
     exchange_student = random.choices(
         [True, False],
         weights=[15, 85],
@@ -285,7 +298,7 @@ def generate_profile_information(study_level):
     )[0]
 
     # Determine the semester range based on the student's study level.
-
+    # The ranges are based on typical semester counts for students in each study level at HSG
     if study_level_name == "Assessment":
         semester = random.randint(1, 4)
 
@@ -295,6 +308,8 @@ def generate_profile_information(study_level):
     else:
         semester = random.randint(1, 8)
 
+    # Return all generated values together in a dictionary
+    # The dictionary is used later when creating the Student record
     return {
         "age": age,
         "gender": gender,
@@ -306,11 +321,12 @@ def generate_profile_information(study_level):
 # ------------------------------------------------------------
 # 6.1 REPAIR EXISTING STUDENT PROFILES
 # ------------------------------------------------------------
-# Check all existing student profiles and repair age or
-# semester values that fall outside the valid ranges.
+# Check existing student profiles and correct age or semester
+# values that fall outside the valid ranges for their study level.
 #
-# Only age and semester are modified. All other student
-# information and database assignments remain unchanged.
+# This function does not generate new students.
+# It only changes age and semester values when necessary.
+# All other student information and database assignments remain unchanged.
 # ------------------------------------------------------------
 
 def repair_existing_profiles():
@@ -391,8 +407,9 @@ def repair_existing_profiles():
 # ------------------------------------------------------------
 # 7. CREATE A SINGLE STUDENT PROFILE
 # ------------------------------------------------------------
-# Combine the generated name, programme and personal
-# information into one database student record.
+# Combine the generated name, programme and personal information into one database student record.
+# 
+# The record is added to the database session but is not permanently saved until the session is committed.
 # ------------------------------------------------------------
 
 def create_student_profile(db, programme, used_names):
@@ -404,8 +421,6 @@ def create_student_profile(db, programme, used_names):
     profile_information = generate_profile_information(
         programme.study_level
     )
-
-    
 
     # Create a new student database object.
     student = Student(
@@ -428,8 +443,14 @@ def create_student_profile(db, programme, used_names):
 # ------------------------------------------------------------
 # 8. GENERATE ALL STUDENT PROFILES
 # ------------------------------------------------------------
-# Generate all 2,000 student profiles and save them
-# to the database.
+# Generate all 2'000 student profiles and save them to the database.
+# Main function for generating the complete set of student profiles.
+#
+# It checks whether students already exist, loads the programmes,
+# creates the programme distribution and generates one student
+# for every entry in the programme pool.
+#
+# All generated profiles are saved together in one database transaction.
 # ------------------------------------------------------------
 
 def generate_all_profiles():
@@ -437,7 +458,8 @@ def generate_all_profiles():
     db = SessionLocal()
 
     try:
-        # Check whether student profiles already exist.
+        # Check whether student profiles already exist
+        # This prevents accidentally generating duplicate datasets
         existing_students = db.query(Student).count()
 
         if existing_students > 0:
@@ -446,16 +468,16 @@ def generate_all_profiles():
                 "Please clear the student table before generating new profiles."
             )
 
-        # Load all programmes from the database.
+        # Load all programmes from the database
         programme_lookup = load_programmes(db)
 
-        # Create a list containing the exact programme distribution.
+        # Create a list containing the exact programme distribution
         programme_pool = create_programme_pool(programme_lookup)
 
-        # Keep track of names that have already been used.
+        # Keep track of names that have already been used
         used_names = set()
 
-        # Generate all student profiles.
+        # Generate all student profiles
         for programme in programme_pool:
 
             create_student_profile(
@@ -464,19 +486,26 @@ def generate_all_profiles():
                 used_names
             )
 
-        # Save all generated profiles to the database.
+        # Save all generated profiles to the database
         db.commit()
 
         print(f"Successfully generated {len(programme_pool)} student profiles!")
 
     except Exception:
-        # Undo database changes if something goes wrong.
+        # Undo database changes if something goes wrong
         db.rollback()
         raise
 
     finally:
-        # Always close the database connection.
+        # Always close the database connection
         db.close()
-    
+
+# ------------------------------------------------------------
+# 9. RUN THE PROFILE GENERATOR
+# ------------------------------------------------------------
+# This condition ensures that generate_all_profiles() is only executed when this file is started directly.
+#
+# If another file imports functions from this file, the profiles will not be generated automatically.
+# ------------------------------------------------------------
 if __name__ == "__main__":
     generate_all_profiles()
