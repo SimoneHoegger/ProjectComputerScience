@@ -28,6 +28,7 @@ from database.models import (
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 TIME_SLOTS = ["Morning", "Lunch break", "Afternoon", "Evening"]
 
+# Order of programmes in the form: Assessment, then Bachelor, then Master.
 STUDY_LEVEL_ORDER = {
     StudyLevelOptions.ASSESSMENT: 0,
     StudyLevelOptions.BACHELOR: 1,
@@ -47,7 +48,7 @@ WORK_STYLE_LABELS = {
     WorkStyleOptions.BOTH: "Both",
 }
 
-MAX_CUSTOM_NAME_LENGTH = 60
+MAX_CUSTOM_NAME_LENGTH = 60  # for entries students type in themselves
 
 
 class ProfileError(ValueError):
@@ -57,6 +58,7 @@ class ProfileError(ValueError):
 # Options for the profile form
 
 def get_options(db: Session) -> dict:
+    """Everything the profile form can offer: programmes, courses, interests, ..."""
     programmes = sorted(
         db.scalars(select(Programme)).all(),
         key=lambda p: (STUDY_LEVEL_ORDER[p.study_level], p.programme_name),
@@ -65,12 +67,14 @@ def get_options(db: Session) -> dict:
         select(Course).where(Course.is_active.is_(True)).order_by(Course.course_name)
     ).all()
 
+    # Mandatory courses per programme.
     mandatory: dict[int, list[str]] = {}
     course_names = {c.course_id: c.course_name for c in courses}
     for programme_id, course_id in db.execute(select(programme_courses)).all():
         if course_id in course_names:
             mandatory.setdefault(programme_id, []).append(course_names[course_id])
 
+    # Course names per study level, without duplicates.
     courses_by_level: dict[str, list[str]] = {}
     for c in courses:
         names = courses_by_level.setdefault(c.study_level.value, [])
@@ -102,10 +106,12 @@ def get_options(db: Session) -> dict:
 # Read a profile
 
 def get_student_by_email(db: Session, email: str) -> Student | None:
+    # The Google login email links a user to their profile (stored lower-case).
     return db.scalars(select(Student).where(Student.email == email.strip().lower())).first()
 
 
 def profile_to_dict(student: Student) -> dict:
+    """The profile in the shape the form uses (names, not database ids)."""
     slots = student.availability
     return {
         "student_id": student.student_id,
@@ -120,6 +126,7 @@ def profile_to_dict(student: Student) -> dict:
         "interests": sorted(i.interest_name for i in student.interests),
         "languages": sorted(l.language_name for l in student.languages),
         "goals": sorted(g.goal_name for g in student.goals),
+        # Availability is stored as (day, time) slots; the form asks for days and times separately.
         "days": [d for d in DAYS if any(s.day == d for s in slots)],
         "time_slots": [t for t in TIME_SLOTS if any(s.time_slot == t for s in slots)],
     }
@@ -160,6 +167,7 @@ def _get_or_create(db: Session, model, name_column, names, **create_extra):
 
 
 def _split_name(full_name: str) -> tuple[str, str]:
+    # "Anna Maria Muster" -> ("Anna", "Maria Muster")
     parts = " ".join((full_name or "").split()).split(" ", 1)
     first = parts[0] if parts else ""
     last = parts[1] if len(parts) > 1 else ""
@@ -176,6 +184,7 @@ def save_profile(db: Session, email: str, data: dict) -> Student:
     days = [d for d in DAYS if d in (data.get("days") or [])]
     time_slots = [t for t in TIME_SLOTS if t in (data.get("time_slots") or [])]
 
+    # Form labels -> database values (None if the label is unknown).
     gender = {v: k for k, v in GENDER_LABELS.items()}.get(data.get("gender"))
     work_style = {v: k for k, v in WORK_STYLE_LABELS.items()}.get(data.get("work_style"))
     programme = db.get(Programme, data.get("programme_id")) if data.get("programme_id") else None
@@ -186,6 +195,7 @@ def save_profile(db: Session, email: str, data: dict) -> Student:
     except (TypeError, ValueError):
         age = semester = None
 
+    # Collect all problems, so the student sees them in one message.
     missing = []
     if not first_name or not last_name:
         missing.append("first and last name")
@@ -212,6 +222,7 @@ def save_profile(db: Session, email: str, data: dict) -> Student:
     if missing:
         raise ProfileError("Please fill in: " + ", ".join(missing) + ".")
 
+    # Update the existing profile, or create one for a new user.
     student = get_student_by_email(db, email)
     if student is None:
         student = Student(email=email.strip().lower())
@@ -235,6 +246,7 @@ def save_profile(db: Session, email: str, data: dict) -> Student:
         db, Course, Course.course_name, courses,
         study_level=programme.study_level,
     )
+    # Every combination of the chosen days and times of day.
     student.availability = list(db.scalars(
         select(AvailabilitySlot).where(
             AvailabilitySlot.day.in_(days),

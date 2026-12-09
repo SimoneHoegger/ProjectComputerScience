@@ -60,15 +60,18 @@ STALE_FRACTION = 0.05          # recompute once > 5 % of students are new
 
 @dataclass
 class Layout:
+    """One computed map. Row i of xy and group belongs to student ids[i]."""
+
     ids: list[int]                 # students on the map, row order
     xy: np.ndarray                 # (n, 2) positions
     group: np.ndarray              # (n,) group index per student
     groups: list[dict]             # per group: id, name, size, avg_score
-    projector: str
-    seconds: float
+    projector: str                 # "tsne" or "fast"
+    seconds: float                 # how long the computation took
     computed_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self):
+        # student id -> row number, to look up a student's position quickly
         self.index = {sid: i for i, sid in enumerate(self.ids)}
 
 
@@ -77,6 +80,7 @@ class Layout:
 # ------------------------------------------------------------
 
 def active_ids(db: Session) -> set[int]:
+    # Only active students are shown on the map.
     return {r[0] for r in db.execute(text("SELECT student_id FROM students WHERE is_active = 1"))}
 
 
@@ -85,9 +89,10 @@ def active_candidates(db: Session) -> dict[int, Candidate]:
 
 
 def _closeness_and_distance(people: list[Candidate]) -> tuple[np.ndarray, np.ndarray]:
+    """n x n matrices from the model scores: closeness for clustering, distance for t-SNE."""
     scores, can_talk = score_matrix(people, people)
     closeness = scores / 100.0               # 0 where no shared language
-    np.fill_diagonal(closeness, 1.0)
+    np.fill_diagonal(closeness, 1.0)         # everyone is fully close to themselves
     distance = np.where(can_talk, 1.0 - closeness, 1.0)
     np.fill_diagonal(distance, 0.0)
     return closeness, distance
@@ -110,8 +115,10 @@ def _find_groups(coords: np.ndarray, distance: np.ndarray) -> np.ndarray:
         if k >= n:
             break
         labels = KMeans(k, n_init=10, random_state=0).fit_predict(coords[:, :k])
-        if len(set(labels)) < 2:
+        if len(set(labels)) < 2:  # silhouette needs at least 2 groups
             continue
+        # Silhouette: how much closer students are to their own group than to
+        # the nearest other group (-1 to 1, higher is better).
         quality = silhouette_score(distance, labels, metric="precomputed")
         if quality > best_quality:
             best_labels, best_quality = labels, quality
@@ -119,6 +126,7 @@ def _find_groups(coords: np.ndarray, distance: np.ndarray) -> np.ndarray:
 
 
 def _project(coords: np.ndarray, distance: np.ndarray, projector: str) -> np.ndarray:
+    """2D positions: t-SNE on the model distances, or the fast spectral shortcut."""
     n = len(distance)
     if n < 3:
         return np.zeros((n, 2))
@@ -132,6 +140,7 @@ def _name_groups(people: list[Candidate], labels: np.ndarray, closeness: np.ndar
     """Name = the items whose share in the group is highest compared to all students."""
     kinds = [("interests", "interests"), ("goals", "goals"), ("courses", "courses")]
     n = len(people)
+    # How many students overall have each item (to compare the groups against).
     overall = {}
     for attr, _ in kinds:
         for p in people:
@@ -146,6 +155,7 @@ def _name_groups(people: list[Candidate], labels: np.ndarray, closeness: np.ndar
             for p in members:
                 for item in getattr(p, attr):
                     counts[(attr, item)] = counts.get((attr, item), 0) + 1
+        # Rank items by "lift": share in this group / share among all students.
         ranked = sorted(
             (key for key, c in counts.items() if c / len(members) >= NAME_MIN_SHARE),
             key=lambda key: (-(counts[key] / len(members)) / (overall[key] / n), -counts[key], key),
@@ -160,6 +170,7 @@ def _name_groups(people: list[Candidate], labels: np.ndarray, closeness: np.ndar
             name = f"{name} ({g + 1})"
         used.add(name)
 
+        # Average model score between members (diagonal of 1s left out).
         idx = np.flatnonzero(labels == g)
         block = closeness[np.ix_(idx, idx)]
         pairs = len(idx) * (len(idx) - 1)
@@ -171,6 +182,8 @@ def _name_groups(people: list[Candidate], labels: np.ndarray, closeness: np.ndar
 def compute_layout(db: Session, projector: str | None = None) -> Layout:
     """Groups and 2D map of all active students, from the model's match scores."""
     projector = projector or os.environ.get("HSG_CONNECT_MAP", "tsne")
+    # Steps: scores -> closeness/distance -> spectral coordinates -> groups
+    # -> 2D positions -> group names.
     started = time.perf_counter()
     candidates = active_candidates(db)
     ids = sorted(candidates)
@@ -200,11 +213,11 @@ def place_new(layout: Layout, candidates: dict[int, Candidate]) -> dict[int, tup
     span = float(np.ptp(layout.xy, axis=0).max()) or 1.0
     placed = {}
     for i, person in enumerate(new):
-        top = np.argsort(-scores[i], kind="stable")[:NEIGHBOURS]
+        top = np.argsort(-scores[i], kind="stable")[:NEIGHBOURS]  # best-scoring students on the map
         neighbours = rows[top]
         x, y = layout.xy[neighbours].mean(axis=0)
         # small fixed offset so new students don't sit exactly on top of each other
-        angle = person.student_id * 2.399963
+        angle = person.student_id * 2.399963  # golden angle, spreads them evenly
         x += math.cos(angle) * span * 0.01
         y += math.sin(angle) * span * 0.01
         totals = {}
@@ -221,6 +234,7 @@ def place_new(layout: Layout, candidates: dict[int, Candidate]) -> dict[int, tup
 # ------------------------------------------------------------
 
 def _blocked_with(db: Session, me_id: int) -> set[int]:
+    # Students I blocked or who blocked me: hidden from each other on the map.
     return {r[0] for r in db.execute(text("""
         SELECT CASE WHEN blocker_id = :me THEN blocked_id ELSE blocker_id END
         FROM student_blocks WHERE :me IN (blocker_id, blocked_id)
@@ -237,11 +251,11 @@ def map_points(db: Session, layout: Layout, me_id: int) -> pd.DataFrame:
     if me is None:
         return pd.DataFrame()
 
-    placed = place_new(layout, candidates)
+    placed = place_new(layout, candidates)  # students who joined after the map was built
     ids = sorted(candidates)
     people = [candidates[i] for i in ids]
-    scores, can_talk = score_matrix([me], people)
-    status = relations(db, me_id)
+    scores, can_talk = score_matrix([me], people)  # my score with everyone, one row
+    status = relations(db, me_id)                  # friend / request sent / ...
     names = _lookup_names(db)
     group_names = {g["id"]: g["name"] for g in layout.groups}
 
@@ -309,6 +323,7 @@ class LayoutService:
         self.error: Exception | None = None
 
     def current(self) -> Layout | None:
+        # Swapping self._layout is atomic, so readers never see half a map.
         return self._layout
 
     def computing(self) -> bool:
@@ -323,6 +338,7 @@ class LayoutService:
             self._thread.start()
 
     def wait(self, timeout: float | None = None) -> Layout | None:
+        # Blocks until the running computation ends (used by tests).
         thread = self._thread
         if thread is not None:
             thread.join(timeout)
@@ -343,6 +359,7 @@ class LayoutService:
         return False
 
     def _run(self) -> None:
+        # Runs in the background thread, with its own database session.
         try:
             with self._session_factory() as db:
                 layout = compute_layout(db, self._projector)
