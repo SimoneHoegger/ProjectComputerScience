@@ -23,11 +23,13 @@ from logic.profiles import ProfileError, get_options, get_student_by_email, prof
 from database.database import SessionLocal
 from database.migrate import migrate
 
+# Must be the first Streamlit call: browser tab title, icon and wide layout.
 st.set_page_config(page_title="HSG Connect", page_icon="👥", layout="wide")
 
 LOGO = Path(__file__).parent / "assets" / "hsg-logo.png"
 
-# Fonts and colours taken from the frontend demo.
+# Fonts and colours taken from the frontend demo. Classes starting with
+# .st-key-... style the Streamlit containers created with key="...".
 CSS = """<style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap');
 html, body, button, input { font-family: Inter, sans-serif; }
@@ -54,15 +56,20 @@ h1, h2, h3 { font-family: 'Space Grotesk', Inter, sans-serif !important; }
 GROUP_COLORS = ["#2F5D8A", "#C2410C", "#6B3E8C", "#00692A", "#9C2B4A", "#3D5A3F", "#B08900", "#1F5F6B", "#5A4A1E"]
 
 
+# ------------------------------------------------------------
+# Setup and data loading
+# ------------------------------------------------------------
+
 @st.cache_resource
 def setup_database():
-    # Adds the email column and the contact_requests table to an existing
-    # database. Runs once per server start and never deletes data.
+    # Brings an existing database up to date (new columns and tables, see
+    # database/migrate.py). Runs once per server start, never deletes data.
     migrate()
 
 
 @st.cache_data(ttl=600)
 def load_options():
+    """Choices for the profile form (programmes, courses, interests...), cached 10 min."""
     with SessionLocal() as db:
         return get_options(db)
 
@@ -77,17 +84,20 @@ def layout_service() -> LayoutService:
 
 
 def my_id(email):
+    """Database id of the logged-in student."""
     with SessionLocal() as db:
         return get_student_by_email(db, email).student_id
 
 
 def load_profile(email):
+    """The saved profile as a dict, or None for a new user."""
     with SessionLocal() as db:
         student = get_student_by_email(db, email)
         return profile_to_dict(student) if student else None
 
 
 def load_suggestions(email):
+    """The stored suggestion cards for this student, best first."""
     with SessionLocal() as db:
         me = get_student_by_email(db, email).student_id
         if not has_suggestions(db, me):
@@ -97,6 +107,7 @@ def load_suggestions(email):
 
 
 def clear_cached_matches():
+    # Forces the suggestions and map data to be reloaded on the next run.
     for key in ("matches", "map_points"):
         st.session_state.pop(key, None)
 
@@ -136,16 +147,23 @@ def friend_action(email, other_id, name, accept=True):
     clear_cached_matches()
 
 
+# ------------------------------------------------------------
+# Navigation and small helpers
+# ------------------------------------------------------------
+
 def show_page(page):
+    # Pages are switched by changing this value; Streamlit then reruns.
     st.session_state.page = page
 
 
 def log_out():
+    # Forget everything about this browser session, then end the Google login.
     st.session_state.clear()
     st.logout()
 
 
 def footer(text):
+    """HSG logo and a short note at the bottom of each page."""
     logo = base64.b64encode(LOGO.read_bytes()).decode()
     st.html(f'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;'
             f'padding-top:16px;border-top:1px solid #DDE3DE"><img src="data:image/png;base64,{logo}" width="64">'
@@ -153,13 +171,19 @@ def footer(text):
 
 
 def login_screen():
+    # st.login uses the Google OAuth settings in .streamlit/secrets.toml.
     st.header("This app is private.")
     st.subheader("Please log in.")
     st.button("Log in with Google", on_click=st.login, type="primary")
 
 
+# ------------------------------------------------------------
+# Profile form
+# ------------------------------------------------------------
+
 def profile_page(user, profile):
-    p = profile or {}
+    """Form to create or edit the profile. Saving it also finds new suggestions."""
+    p = profile or {}  # empty for new users, so all fields start blank
     st.header(f"Welcome, {p.get('name') or user['name']}!")
     st.button("Log out", on_click=log_out)
     if profile:
@@ -211,6 +235,7 @@ def profile_page(user, profile):
                             index=1 if p.get("exchange_student") else 0)
         submitted = st.form_submit_button("Submit", type="primary")
 
+    # Streamlit forms only send their values when the button is pressed.
     if submitted:
         data = dict(name=name, age=age, gender=gender, programme_id=programme_id, semester=semester,
                     exchange_student=exchange == "Yes", work_style=work_style, interests=interests,
@@ -240,14 +265,20 @@ def profile_page(user, profile):
     footer("HSG Connect · for HSG students only")
 
 
+# ------------------------------------------------------------
+# Suggestions
+# ------------------------------------------------------------
+
 def pills(items, style=""):
+    """Items as rounded HTML labels (text is escaped)."""
     if not items:
         return '<span class="muted">None</span>'
     return "".join(f'<span class="pill {style}">{html.escape(i)}</span>' for i in items)
 
 
 def match_card(m):
-    e = html.escape
+    """HTML for one student card: avatar, score ring, reasons, score bars and profile."""
+    e = html.escape  # every user-entered text is escaped before it goes into HTML
     exchange = ('<span class="pill" style="background:#FDEBD8;color:#8A3E00;font-size:12px;font-weight:700">'
                 'Exchange student</span>') if m["exchange_student"] else ""
     reasons = "".join(f'<div><b style="color:#00692A">✓</b>&nbsp; {e(r)}</div>' for r in m["reasons"])
@@ -293,6 +324,7 @@ def match_card(m):
 
 
 def select_match(i):
+    # Which suggestion card is shown in the big panel.
     st.session_state.match_idx = i
 
 
@@ -306,16 +338,17 @@ def answer(email, match, accept):
         st.toast("This suggestion is no longer available.")
         clear_cached_matches()
         return
-    if matched:
+    if matched:  # the other side had already said yes
         st.toast(f"You're now friends with {match['name']}! See **My friends**.", icon="🎉")
         clear_cached_matches()
-    elif accept:
+    elif accept:  # waiting for the other side
         match["requested"] = True
-    else:
+    else:  # dismissed: remove the card from the list
         st.session_state.matches.remove(match)
 
 
 def matches_page(user):
+    """Suggestions page: one big card plus the list of all suggestions."""
     nav_bar(user, "matches")
 
     # Suggestions are stored in the database; the list is kept in the
@@ -329,6 +362,7 @@ def matches_page(user):
 
 
 def friend_list(friends):
+    """Cards of all friends, with their email (shared only once both said yes)."""
     if not friends:
         st.info("No friends yet. When you and another student both say yes, they appear here.")
         return
@@ -342,6 +376,7 @@ def friend_list(friends):
 
 
 def suggestions_tab(user, matches):
+    """Card viewer with ←/→, Contact / Not interested, and a clickable list on the right."""
     st.markdown(f'<span class="muted">{len(matches)} suggestions, ranked by your interests, courses, '
                 f'availability and goals. You are matched when both of you say yes.</span>',
                 unsafe_allow_html=True)
@@ -352,7 +387,7 @@ def suggestions_tab(user, matches):
         return
 
     n = len(matches)
-    idx = min(st.session_state.get("match_idx", 0), n - 1)
+    idx = min(st.session_state.get("match_idx", 0), n - 1)  # list may have shrunk
     m = matches[idx]
 
     left, right = st.columns([2.4, 1], gap="large")
@@ -383,6 +418,7 @@ def suggestions_tab(user, matches):
 # ------------------------------------------------------------
 
 def friends_page(user):
+    """Incoming requests (Accept / Decline), friends, and requests I sent."""
     nav_bar(user, "friends")
     st.title("My friends")
     with SessionLocal() as db:
@@ -420,6 +456,7 @@ def friends_page(user):
 # Explore map
 # ------------------------------------------------------------
 
+# Button text in the selection list, by relation to me.
 STATUS_LABELS = {
     "friend": "Friends ✓",
     "request sent": "✓ Request sent",
@@ -440,6 +477,7 @@ def wait_for_map(service):
 
 
 def select_people(ids, label):
+    # The selection is kept in the session so it survives reruns.
     st.session_state.map_selection = {"ids": [int(i) for i in ids], "label": label}
 
 
@@ -448,16 +486,21 @@ def clear_selection():
 
 
 def select_similar(email):
+    """"Find people like me": my 20 best matches according to the model."""
     with SessionLocal() as db:
         ids = similar_to_me(db, get_student_by_email(db, email).student_id, n=20)
     select_people(ids, "The 20 students the matching model scores highest with you")
 
 
 def _score_text(score):
+    # Score is NaN for students who share no language with me.
     return "no shared language" if pd.isna(score) else f"{int(score)}% match"
 
 
 def explore_figure(points, color_by, group_names):
+    """Plotly scatter of the map: one trace per group (or a score colour scale),
+    rings for friends and requests, and a star for me. customdata holds
+    the student id so a selection can be mapped back to students."""
     fig = go.Figure()
     others = points[points["status"] != "you"]
 
@@ -507,6 +550,7 @@ def explore_figure(points, color_by, group_names):
 
 
 def selected_ids_from_chart(event):
+    """Student ids of the points clicked or lassoed on the chart."""
     ids = []
     try:
         points = event["selection"]["points"]
@@ -514,7 +558,7 @@ def selected_ids_from_chart(event):
         return ids
     for point in points:
         cd = point.get("customdata")
-        if isinstance(cd, (list, tuple)):
+        if isinstance(cd, (list, tuple)):  # plotly may wrap it in a list
             cd = cd[0] if cd else None
         if cd is not None:
             ids.append(int(cd))
@@ -522,6 +566,7 @@ def selected_ids_from_chart(event):
 
 
 def filter_points(points, chosen_groups, levels, interests, talk_only):
+    """Apply the map filters. My own point is always kept."""
     keep = points["status"] == "you"
     shown = points
     if chosen_groups:
@@ -537,6 +582,7 @@ def filter_points(points, chosen_groups, levels, interests, talk_only):
 
 
 def explore_page(user):
+    """The Explore map: controls, the chart, group cards and the selection list."""
     nav_bar(user, "explore")
     st.title("Explore students")
     st.markdown('<span class="muted">Every dot is a student. Students are close to each other when the '
@@ -551,6 +597,7 @@ def explore_page(user):
         footer("The map is calculated from the same match scores as your suggestions.")
         return
 
+    # Map data for this user is cached until a new layout is computed.
     key = (layout.computed_at, user["email"])
     cached = st.session_state.get("map_points")
     if cached is None or cached[0] != key:
@@ -584,6 +631,8 @@ def explore_page(user):
                                 config={"displaylogo": False}, width="stretch")
         st.caption(f"{len(shown) - 1} students shown · map made from the match scores of "
                    f"{len(layout.ids)} students")
+    # Only react to a new chart selection, so a group button or "Find people
+    # like me" isn't overwritten by the old chart selection on the next rerun.
     chart_ids = tuple(sorted(set(selected_ids_from_chart(event)) - {int(me_row["student_id"])}))
     if chart_ids and chart_ids != st.session_state.get("last_chart_selection"):
         st.session_state.last_chart_selection = chart_ids
@@ -611,6 +660,7 @@ def explore_page(user):
 
 
 def selection_panel(user, points):
+    """Selected students (top 50 by score) with an Add-as-friend button each."""
     selection = st.session_state.get("map_selection")
     if not selection:
         st.info("Select students on the map, pick a group, or use **Find people like me**.")
@@ -649,6 +699,10 @@ def selection_panel(user, points):
                 with st.expander("Show profile"):
                     st.html(match_card(card))
 
+
+# ------------------------------------------------------------
+# Entry point: Streamlit runs this file top to bottom on every click.
+# ------------------------------------------------------------
 
 setup_database()
 layout_service()  # starts computing the Explore map in the background
