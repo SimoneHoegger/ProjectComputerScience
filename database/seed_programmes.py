@@ -36,7 +36,7 @@ programmes = [
     # --------------------------------------------------------
 
     {
-        "programme_name": "Assessment in Economic Sciences",
+        "programme_name": "Assessment in Economics",
         "programme_code": "ASSESSMENT-ES",
         "study_level": StudyLevelOptions.ASSESSMENT
     },
