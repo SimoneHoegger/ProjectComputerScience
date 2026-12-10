@@ -63,7 +63,16 @@ def test_validation(db):
     assert "first and last name" in msg and "language" in msg and "gender" in msg
 
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), 6 December 2026. Claude wrote this test.
+# What I asked Claude (roughly): "Refactor the matching model on top of the database."
+# What I changed: Nothing.
+# Idea comes from: Claude
+# What it does: Checks that a new student gets suggestions with correct scores.
+# ----------------------------------------------------------------------
+
 def test_suggestions(db):
+    """A new student gets at most 10 suggestions, best first, with a correct score breakdown."""
     me = save_profile(db, EMAIL, PROFILE)
     assert fan_out(db, me.student_id)
     feed = get_feed(db, me.student_id)

@@ -18,6 +18,24 @@
 # Uses the database from database/database.py (or HSG_CONNECT_DB).
 # ============================================================
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Simone)
+# ----------------------------------------------------------------------
+# Who: Simone, 6 December 2026.
+# AI used: Claude (Anthropic), in Claude Code (VS Code). Claude wrote the code.
+# What I asked Claude (roughly): "Build a bidirectional, event-driven top-k (k = 10) recommendation
+#   and double opt-in matching system: suggestions written when a student signs up, filters for
+#   inactive and blocked students and exposure caps, bounded feeds, pending / accepted / dismissed
+#   states and a matches table where each pair is stored only once." After Meli's database was in
+#   the repo: "Refactor the matching model on top of the database."
+#   Claude suggested this script as part of that work.
+# What I changed / decided: I kept it as a development tool. I did not edit the code by hand.
+# Idea comes from: Claude
+# What it does: Lets the 2,000 generated students answer their suggestions, so matches can be
+#   tried out without other real users.
+# These notes were written with Claude's help on 10 December 2026 and checked by Simone.
+# ======================================================================
+
 import argparse
 import random
 
@@ -35,6 +53,11 @@ def accept_probability(score: int) -> float:
 
 
 def simulate(db: Session, seed: int | None = None) -> dict:
+    """Let the generated students answer their open suggestions, like clicks in the app.
+
+    Returns how many were accepted, dismissed and how many new matches were made.
+    `seed` makes the result repeatable.
+    """
     rng = random.Random(seed)
     counts = {"accepted": 0, "dismissed": 0, "matches": 0}
     open_suggestions = db.execute(text("""

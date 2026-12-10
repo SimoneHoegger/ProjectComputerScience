@@ -28,6 +28,23 @@ instead of t-SNE (about 1 s). Meant for tests and development.
 Suggestions are not affected by any of this; see logic/matching.py.
 """
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Simone)
+# ----------------------------------------------------------------------
+# Who: Simone, 6 December 2026. The whole file is new.
+# AI used: Claude (Anthropic), in Claude Code (VS Code). Claude wrote the code.
+# What I asked Claude (roughly): "Add a different page where users can see the visualisations of
+#   the clustering and can interact with it to find other people." Claude's first plan used PCA;
+#   I asked: "Generate the visualisation based on the actual model we used instead of PCA."
+# What I changed / decided: The map and the groups are built from the match scores of our model
+#   (no PCA). t-SNE, computed in the background when the server starts and kept in memory.
+#   I did not edit the code by hand.
+# Idea comes from: scikit-learn documentation (spectral clustering, t-SNE, silhouette score).
+# What it does: Puts students into groups and places them on a 2D map, so that students our
+#   model would match well are close together. Used by the Explore map page in app.py.
+# These notes were written with Claude's help on 10 December 2026 and checked by Simone.
+# ======================================================================
+
 import logging
 import math
 import os
@@ -71,7 +88,7 @@ class Layout:
     computed_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self):
-        # student id -> row number, to look up a student's position quickly
+        """Build the lookup student id -> row number."""
         self.index = {sid: i for i, sid in enumerate(self.ids)}
 
 
@@ -80,11 +97,12 @@ class Layout:
 # ------------------------------------------------------------
 
 def active_ids(db: Session) -> set[int]:
-    # Only active students are shown on the map.
+    """Ids of all active students (only they are on the map)."""
     return {r[0] for r in db.execute(text("SELECT student_id FROM students WHERE is_active = 1"))}
 
 
 def active_candidates(db: Session) -> dict[int, Candidate]:
+    """All active students, loaded with their selections for the model."""
     return load_candidates(db, active_ids(db))
 
 
@@ -234,7 +252,7 @@ def place_new(layout: Layout, candidates: dict[int, Candidate]) -> dict[int, tup
 # ------------------------------------------------------------
 
 def _blocked_with(db: Session, me_id: int) -> set[int]:
-    # Students I blocked or who blocked me: hidden from each other on the map.
+    """Students I blocked or who blocked me; they are hidden from each other on the map."""
     return {r[0] for r in db.execute(text("""
         SELECT CASE WHEN blocker_id = :me THEN blocked_id ELSE blocker_id END
         FROM student_blocks WHERE :me IN (blocker_id, blocked_id)
@@ -314,6 +332,7 @@ class LayoutService:
     """
 
     def __init__(self, session_factory, projector: str | None = None, stale_fraction: float = STALE_FRACTION):
+        """Set up the service. Nothing is computed until start() is called."""
         self._session_factory = session_factory
         self._projector = projector
         self._stale_fraction = stale_fraction
@@ -323,10 +342,12 @@ class LayoutService:
         self.error: Exception | None = None
 
     def current(self) -> Layout | None:
+        """The latest map, or None while the first one is being computed. Never waits."""
         # Swapping self._layout is atomic, so readers never see half a map.
         return self._layout
 
     def computing(self) -> bool:
+        """True while a background computation is running."""
         return self._thread is not None and self._thread.is_alive()
 
     def start(self) -> None:
@@ -338,7 +359,7 @@ class LayoutService:
             self._thread.start()
 
     def wait(self, timeout: float | None = None) -> Layout | None:
-        # Blocks until the running computation ends (used by tests).
+        """Wait until the running computation ends (used by tests) and return the map."""
         thread = self._thread
         if thread is not None:
             thread.join(timeout)
@@ -359,7 +380,7 @@ class LayoutService:
         return False
 
     def _run(self) -> None:
-        # Runs in the background thread, with its own database session.
+        """Compute the map in the background thread with its own session; on an error keep the old map."""
         try:
             with self._session_factory() as db:
                 layout = compute_layout(db, self._projector)

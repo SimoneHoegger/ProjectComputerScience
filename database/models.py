@@ -356,6 +356,13 @@ class Student(Base):
         nullable=True
     )
 
+    # --- AI NOTE (Simone) ------------------------------------------------
+    # AI used: Claude (Anthropic), in Claude Code (VS Code), 6 December 2026. Claude added this column.
+    # What I asked Claude (roughly): part of "Build a ... double opt-in matching system" (inactive
+    #   students must not be suggested).
+    # What I changed: Nothing.
+    # ----------------------------------------------------------------------
+
     # Inactive students are never suggested to anyone (see logic/matching.py).
     # Added to existing databases by database/migrate.py.
     is_active = Column(
@@ -608,6 +615,18 @@ class ContactRequest(Base):
         UniqueConstraint("from_student_id", "to_student_id"),
     )
 
+
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), 6 December 2026. Claude wrote the tables in this section.
+# What I asked Claude (roughly): "Build a bidirectional, event-driven top-k (k = 10) recommendation
+#   and double opt-in matching system: suggestions written when a student signs up, filters for
+#   inactive and blocked students and exposure caps, bounded feeds, pending / accepted / dismissed
+#   states and a matches table where each pair is stored only once." After Meli's database was in
+#   the repo: "Refactor the matching model on top of the database."
+# What I changed: Nothing by hand. 'explore' was added later for friend requests from the map.
+# Idea comes from: The task description (suggestions table, one row per pair in matches).
+# What it does: Stores who is suggested to whom, the answers, blocks and the friendships.
+# ----------------------------------------------------------------------
 
 # ============================================================
 # 15. MATCHING: BLOCKS, SUGGESTIONS AND MATCHES

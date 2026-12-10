@@ -57,8 +57,19 @@ engine = create_engine(DATABASE_URL)
 # and writes cannot be interleaved with another writer's.
 #
 # Registered on every SQLite engine.
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), 6 December 2026. Claude wrote the two functions below.
+# What I asked Claude (roughly): part of "Build a ... double opt-in matching system". A test
+#   showed that two students saying yes at the same moment could be handled wrong.
+# What I changed: Nothing.
+# Idea comes from: SQLAlchemy documentation (SQLite transactions, 'BEGIN IMMEDIATE').
+# What it does: Lets the matching code lock the database while it writes, so two clicks at the
+#   same moment create exactly one match.
+# ----------------------------------------------------------------------
+
 @event.listens_for(Engine, "connect")
 def _sqlite_manual_transactions(dbapi_connection, connection_record):
+    """Turn off sqlite3's own transaction handling, so SQLAlchemy starts transactions itself."""
     if type(dbapi_connection).__module__.startswith("sqlite3"):
         dbapi_connection.isolation_level = None
 
@@ -66,6 +77,7 @@ def _sqlite_manual_transactions(dbapi_connection, connection_record):
 # reserve the database for a write operation immediately.
 @event.listens_for(Engine, "begin")
 def _sqlite_begin(conn):
+    """Start each transaction with BEGIN, or BEGIN IMMEDIATE when the write lock is requested."""
     if conn.dialect.name == "sqlite":
         immediate = conn.get_execution_options().get("sqlite_immediate")
         conn.exec_driver_sql("BEGIN IMMEDIATE" if immediate else "BEGIN")

@@ -47,6 +47,12 @@ def migrate(target_engine=engine):
     with target_engine.begin() as conn:
         if "email" not in columns:
             conn.execute(text("ALTER TABLE students ADD COLUMN email VARCHAR"))
+        # --- AI NOTE (Simone) ------------------------------------------------
+        # AI used: Claude (Anthropic), in Claude Code (VS Code), 6 December 2026 (Simone's part of this file: is_active).
+        # What I asked Claude (roughly): part of "Refactor the matching model on top of the database".
+        # What it does: Adds the is_active column to an existing database.
+        # ----------------------------------------------------------------------
+
         if "is_active" not in columns:
             conn.execute(text(
                 "ALTER TABLE students ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"

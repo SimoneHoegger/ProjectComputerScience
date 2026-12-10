@@ -2,6 +2,22 @@
 // src/data.json, exported from the real app (2,000 generated students, a
 // fictional demo user "Alex Baumann", the real t-SNE map and top-10 feed).
 
+// ======================================================================
+// AI USAGE AND SOURCES (part of Simone)
+// ----------------------------------------------------------------------
+// Who: Simone, 7 December 2026. The whole video/ folder is new.
+// AI used: Claude (Anthropic), in Claude Code (VS Code). Claude installed Node.js and Remotion,
+//   exported the data from the app (src/data.json) and wrote all files in this folder.
+// What I asked Claude (roughly): "Download Remotion and generate a one minute presentation of
+//   the app."
+// What I changed: Nothing by hand.
+// Idea comes from: Claude. Colours and fonts are the ones of our app (Meli's design).
+// Sources: Remotion (remotion.dev), Google Fonts Inter and Space Grotesk.
+// What it does: Renders a 60-second video (out/hsg-connect.mp4) that presents the app: profile,
+//   match score, suggestions, double opt-in and the Explore map.
+// These notes were written with Claude's help on 10 December 2026 and checked by Simone.
+// ======================================================================
+
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadGrotesk } from "@remotion/google-fonts/SpaceGrotesk";
 import React from "react";

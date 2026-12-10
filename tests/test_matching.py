@@ -3,6 +3,23 @@
 # 2,000 generated students (see conftest.py). AC numbers refer to the
 # acceptance criteria of the matching plan.
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Simone)
+# ----------------------------------------------------------------------
+# Who: Simone, 6 December 2026.
+# AI used: Claude (Anthropic), in Claude Code (VS Code). Claude wrote the tests together with the code they check.
+# What I asked Claude (roughly): "Build a bidirectional, event-driven top-k (k = 10) recommendation
+#   and double opt-in matching system: suggestions written when a student signs up, filters for
+#   inactive and blocked students and exposure caps, bounded feeds, pending / accepted / dismissed
+#   states and a matches table where each pair is stored only once." After Meli's database was in
+#   the repo: "Refactor the matching model on top of the database."
+# What I changed / decided: I asked for acceptance criteria and ran the tests (python -m pytest).
+#   I did not edit the code by hand.
+# Idea comes from: Claude, based on the acceptance criteria.
+# What it does: Automatic checks of suggestions, double opt-in and friend requests.
+# These notes were written with Claude's help on 10 December 2026 and checked by Simone.
+# ======================================================================
+
 import json
 import threading
 
@@ -22,28 +39,32 @@ from logic.matching import (
 
 
 def rows(db, sql, **params):
+    """Run SQL on the test database and return all rows."""
     return db.execute(text(sql), params).all()
 
 
 def edge_state(db, viewer, candidate):
+    """State of the suggestion viewer -> candidate, or None if there is none."""
     return db.execute(text("SELECT state FROM suggestions WHERE viewer_id = :v AND candidate_id = :c"),
                       {"v": viewer, "c": candidate}).scalar()
 
 
 def match_rows(db):
+    """All (student_a, student_b) pairs in the matches table."""
     return rows(db, "SELECT student_a, student_b FROM matches")
 
 
 # ---------- Schema (AC2, AC3) ----------
 
 def test_migration_adds_schema_and_keeps_data(engine):
+    """The migration adds the new tables and column without changing the generated students, also when
+    run twice."""
     tables = set(inspect(engine).get_table_names())
     assert {"suggestions", "matches", "student_blocks"} <= tables
     assert "is_active" in {c["name"] for c in inspect(engine).get_columns("students")}
 
     def counts(e):
-        # Only the generated students (no email). The live database may also
-        # hold real users who used the app; the test copy is reset to these.
+        """Rows per student table, counting only the generated students."""
         with e.connect() as c:
             has_email = "email" in {col["name"] for col in inspect(c).get_columns("students")}
             generated = "SELECT student_id FROM students" + (" WHERE email IS NULL" if has_email else "")
@@ -60,6 +81,7 @@ def test_migration_adds_schema_and_keeps_data(engine):
 
 
 def test_match_pair_is_stored_once_in_canonical_order(db):
+    """A match can only be stored as (smaller id, larger id), and only once."""
     with pytest.raises(IntegrityError):
         db.execute(text("INSERT INTO matches (student_a, student_b, created_at) VALUES (5, 3, CURRENT_TIMESTAMP)"))
     db.rollback()
@@ -72,6 +94,8 @@ def test_match_pair_is_stored_once_in_canonical_order(db):
 # ---------- Fan-out (AC4 - AC9) ----------
 
 def test_fan_out_writes_k_suggestions_in_both_directions(db, new_student):
+    """Saving a profile writes K suggestions into the new student's feed and the new student into those
+    K feeds, with the same score."""
     me = new_student()
     suggested = fan_out(db, me)
     assert len(suggested) == K
@@ -86,6 +110,7 @@ def test_fan_out_writes_k_suggestions_in_both_directions(db, new_student):
 
 
 def test_suggestions_are_the_best_scores_with_a_shared_language(db, new_student):
+    """The suggestions are exactly the K highest scores among students who share a language."""
     me = new_student()
     suggested = fan_out(db, me)
 
@@ -101,6 +126,7 @@ def test_suggestions_are_the_best_scores_with_a_shared_language(db, new_student)
 
 
 def test_inactive_blocked_and_self_are_never_suggested(db, new_student):
+    """Inactive students, blocked students (both directions) and the student themself are never suggested."""
     me = new_student()
     first, second, third = [cid for cid, _ in top_k(db, me)][:3]
     set_active(db, first, False)
@@ -113,6 +139,7 @@ def test_inactive_blocked_and_self_are_never_suggested(db, new_student):
 
 
 def test_exposure_cap(db, new_student, monkeypatch):
+    """A student is shown in at most EXPOSURE_CAP feeds at a time."""
     monkeypatch.setattr(matching, "EXPOSURE_CAP", 1)
     first = new_student("one@student.unisg.ch")
     second = new_student("two@student.unisg.ch")
@@ -128,6 +155,7 @@ def test_exposure_cap(db, new_student, monkeypatch):
 
 
 def test_feed_cap_keeps_suggestions_the_other_side_accepted(db, monkeypatch):
+    """When a feed is trimmed, a suggestion the other side already accepted is kept, even with a low score."""
     monkeypatch.setattr(matching, "FEED_CAP", 3)
     viewer = 1
     with matching._write_transaction(db):
@@ -142,6 +170,8 @@ def test_feed_cap_keeps_suggestions_the_other_side_accepted(db, monkeypatch):
 
 
 def test_feeds_stay_bounded_after_many_signups(db, new_student):
+    """After several sign-ups no feed is longer than FEED_CAP and nobody is shown more than
+    EXPOSURE_CAP times."""
     for i in range(6):
         fan_out(db, new_student(f"s{i}@student.unisg.ch"))
     assert db.execute(text("SELECT max(n) FROM (SELECT count(*) n FROM suggestions "
@@ -151,10 +181,12 @@ def test_feeds_stay_bounded_after_many_signups(db, new_student):
 
 
 def test_fan_out_is_all_or_nothing(db, new_student, monkeypatch):
+    """If the fan-out fails halfway, no suggestion is written, but the saved profile stays."""
     me = new_student()
     calls = []
 
     def failing_trim(session, viewer):
+        """Stand-in for _trim_feed that fails on the third call."""
         calls.append(viewer)
         if len(calls) == 3:
             raise RuntimeError("boom")
@@ -167,6 +199,7 @@ def test_fan_out_is_all_or_nothing(db, new_student, monkeypatch):
 
 
 def test_resave_refreshes_pending_but_not_answered_suggestions(db, new_student):
+    """Saving the profile again updates open suggestions but leaves answered ones unchanged."""
     me = new_student()
     accepted, dismissed, pending = fan_out(db, me)[:3]
     respond(db, me, accepted, True)
@@ -186,6 +219,7 @@ def test_resave_refreshes_pending_but_not_answered_suggestions(db, new_student):
 # ---------- Double opt-in (AC11 - AC16) ----------
 
 def test_match_needs_both_sides(db, new_student):
+    """A match is made only when both say yes, exactly once, and then friends see each other's email."""
     me = new_student()
     other = fan_out(db, me)[0]
 
@@ -206,6 +240,7 @@ def test_match_needs_both_sides(db, new_student):
 
 
 def test_simultaneous_accepts_create_one_match(engine, db, new_student):
+    """Two students accepting each other at the same moment create exactly one match."""
     me = new_student()
     other = fan_out(db, me)[0]
     Session = sessionmaker(bind=engine)
@@ -213,6 +248,7 @@ def test_simultaneous_accepts_create_one_match(engine, db, new_student):
     results, errors = [], []
 
     def accept(viewer, candidate):
+        """Accept in its own session, at the same moment as the other thread."""
         try:
             with Session() as session:
                 barrier.wait()
@@ -231,6 +267,7 @@ def test_simultaneous_accepts_create_one_match(engine, db, new_student):
 
 
 def test_dismissal_is_final(db, new_student):
+    """After 'Not interested' the two can't match and are never suggested to each other again."""
     me = new_student()
     other = fan_out(db, me)[0]
     assert respond(db, other, me, False) is False
@@ -241,6 +278,7 @@ def test_dismissal_is_final(db, new_student):
 
 
 def test_trimmed_reverse_suggestion_is_restored_on_accept(db, new_student):
+    """If the other side's suggestion was trimmed, accepting puts it back so they can still answer."""
     me = new_student()
     other = fan_out(db, me)[0]
     db.execute(text("DELETE FROM suggestions WHERE viewer_id = :o AND candidate_id = :me"),
@@ -255,12 +293,14 @@ def test_trimmed_reverse_suggestion_is_restored_on_accept(db, new_student):
 
 
 def test_unknown_suggestion_raises(db, new_student):
+    """Answering a suggestion that is not in the feed raises SuggestionNotFound."""
     me = new_student()
     with pytest.raises(matching.SuggestionNotFound):
         respond(db, me, 1, True)
 
 
 def test_block_removes_suggestions_and_match(db, new_student):
+    """Blocking removes the match, and the pair is not suggested again."""
     me = new_student()
     other = fan_out(db, me)[0]
     respond(db, me, other, True)
@@ -271,6 +311,7 @@ def test_block_removes_suggestions_and_match(db, new_student):
 
 
 def test_features_are_logged_for_training(db, new_student):
+    """Each suggestion stores its points per category and the model version (training data)."""
     fan_out(db, new_student())
     for score, features, model in rows(db, "SELECT score, features, model_version FROM suggestions"):
         f = json.loads(features)
@@ -282,6 +323,7 @@ def test_features_are_logged_for_training(db, new_student):
 # ---------- Feed and dev script ----------
 
 def test_feed_marks_sent_requests_and_hides_dismissed(db, new_student):
+    """The feed marks accepted suggestions as 'Request sent' and leaves out dismissed ones."""
     me = new_student()
     a, b = fan_out(db, me)[:2]
     respond(db, me, a, True)
@@ -293,6 +335,7 @@ def test_feed_marks_sent_requests_and_hides_dismissed(db, new_student):
 
 
 def test_simulated_answers_create_matches(db, new_student):
+    """The simulation script lets generated students answer, and their yes creates matches."""
     me = new_student()
     for other in fan_out(db, me):
         respond(db, me, other, True)
@@ -311,15 +354,19 @@ from logic.matching import (  # noqa: E402
 
 
 def someone_not_suggested(db, me):
+    """Any student who is not in my feed and is not me."""
     suggested = set(rows_ids(db, "SELECT candidate_id FROM suggestions WHERE viewer_id = :me", me=me))
     return next(sid for sid in range(1, 2001) if sid not in suggested and sid != me)
 
 
 def rows_ids(db, sql, **params):
+    """First column of all rows, as a list."""
     return [r[0] for r in rows(db, sql, **params)]
 
 
 def test_send_request_to_anyone_creates_explore_and_reciprocal_edges(db, new_student):
+    """'Add as friend' works for anyone: it stores an explore edge, and the request reaches the other
+    student without my email."""
     me = new_student()
     fan_out(db, me)
     other = someone_not_suggested(db, me)
@@ -336,6 +383,7 @@ def test_send_request_to_anyone_creates_explore_and_reciprocal_edges(db, new_stu
 
 
 def test_mutual_requests_make_friends_exactly_once(db, new_student):
+    """Requests in both directions make one friendship; repeating them changes nothing."""
     me = new_student()
     other = 42
     assert send_request(db, me, other) is False
@@ -348,6 +396,7 @@ def test_mutual_requests_make_friends_exactly_once(db, new_student):
 
 
 def test_send_request_refused_for_self_blocked_and_inactive(db, new_student):
+    """Friend requests to yourself, to blocked students and to inactive students are refused."""
     me = new_student()
     with pytest.raises(LookupError):
         send_request(db, me, me)
@@ -361,6 +410,7 @@ def test_send_request_refused_for_self_blocked_and_inactive(db, new_student):
 
 
 def test_my_own_dismissal_is_overridden_by_a_request(db, new_student):
+    """Sending a request after 'Not interested' changes my answer to yes."""
     me = new_student()
     other = fan_out(db, me)[0]
     respond(db, me, other, False)
@@ -369,6 +419,7 @@ def test_my_own_dismissal_is_overridden_by_a_request(db, new_student):
 
 
 def test_other_sides_dismissal_is_not_revealed_and_gives_no_friendship(db, new_student):
+    """If the other side said no, my request looks like any open request and no friendship is made."""
     me = new_student()
     other = fan_out(db, me)[0]
     respond(db, other, me, False)          # they said no earlier
@@ -379,6 +430,7 @@ def test_other_sides_dismissal_is_not_revealed_and_gives_no_friendship(db, new_s
 
 
 def test_answer_request_works_without_an_edge_in_my_feed(db, new_student):
+    """Accept and Decline work even when the request is no longer in my feed."""
     me = new_student()
     for asker in (11, 12):
         send_request(db, asker, me)

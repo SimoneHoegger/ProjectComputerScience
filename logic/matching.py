@@ -31,6 +31,31 @@ so a ranker (e.g. logistic regression) can later be trained on it
 and replace score_pair without changing anything else here.
 """
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Simone)
+# ----------------------------------------------------------------------
+# Who: The first version (Candidate, score_pair and the texts for the cards) came with Fabio's
+#   upload on 6 December 2026, written by Claude in Fabio and Philip's chat. Simone rebuilt and
+#   extended the file: stored suggestions (fan-out), double opt-in, friend requests, score_matrix.
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026 (finished on 6 December 2026). Claude wrote the code.
+# What I asked Claude (roughly): "Build a bidirectional, event-driven top-k (k = 10) recommendation
+#   and double opt-in matching system: suggestions written when a student signs up, filters for
+#   inactive and blocked students and exposure caps, bounded feeds, pending / accepted / dismissed
+#   states and a matches table where each pair is stored only once." After Meli's database was in
+#   the repo: "Refactor the matching model on top of the database."
+#   Later: "Users should be able to add people from the map as friends; friends after both say yes."
+# What I changed / decided: I kept Fabio and Philip's points scoring (score_pair). I decided that
+#   'Contact this person' counts as saying yes, and that two students only become friends when both
+#   say yes. I asked Claude for a list of acceptance criteria; the tests check them. I did not
+#   edit the code by hand.
+# Idea comes from: The task description above (top-k suggestions with double opt-in); the points
+#   scoring from Fabio and Philip's version; the SQLAlchemy documentation (transactions).
+# What it does: Finds the 10 best matches for a student when the profile is saved and shows the
+#   two to each other, stores 'Contact' / 'Not interested', and makes them friends when both said
+#   yes.
+# These notes were written with Claude's help on 10 December 2026 and checked by Simone.
+# ======================================================================
+
 import json
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -164,7 +189,7 @@ def load_candidates(db: Session, ids: set[int] | None = None) -> dict[int, Candi
 
 
 def work_styles_fit(a: WorkStyleOptions, b: WorkStyleOptions) -> bool:
-    # Same style fits, and "both" fits with anyone.
+    """True if two working styles fit: the same style, or one of them is 'both'."""
     return a == b or WorkStyleOptions.BOTH in (a, b)
 
 
@@ -195,11 +220,13 @@ def score_matrix(rows: list[Candidate], cols: list[Candidate]) -> tuple[np.ndarr
     (tests/test_clustering.py checks this). Used by the Explore map.
     """
     def one_hot(attr: str) -> tuple[np.ndarray, np.ndarray]:
+        """0/1 matrices for one category: one row per student, one column per option."""
         # One row per student, one column per option, 1 where selected.
         # Then (rows @ cols.T)[i, j] = number of options i and j share.
         vocab = {v: i for i, v in enumerate(sorted({x for c in rows + cols for x in getattr(c, attr)}))}
 
         def encode(people):
+            """Matrix with a 1 where a student selected an option."""
             m = np.zeros((len(people), len(vocab)))
             for r, person in enumerate(people):
                 for x in getattr(person, attr):
@@ -232,6 +259,7 @@ def score_matrix(rows: list[Candidate], cols: list[Candidate]) -> tuple[np.ndarr
 # ------------------------------------------------------------
 
 def _plural(n: int, word: str) -> str:
+    """Number with a noun, e.g. '1 course' or '3 courses'."""
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
@@ -263,14 +291,14 @@ def _reasons(me: Candidate, other: Candidate, names: dict) -> list[str]:
 
 
 def _join(items: list[str]) -> str:
-    # ["a", "b", "c"] -> "a, b and c"
+    """Join words like in a sentence: ['a', 'b', 'c'] -> 'a, b and c'."""
     if len(items) <= 1:
         return "".join(items)
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _availability_text(slot_ids: set[int], names: dict) -> str:
-    # e.g. "Tue & Thu · lunch break and afternoon"
+    """Availability as short text, e.g. 'Tue & Thu · lunch break and afternoon'."""
     if not slot_ids:
         return "Not specified"
     slots = [names["slots"][s] for s in slot_ids]
@@ -388,7 +416,7 @@ def top_k(db: Session, me_id: int, k: int = K) -> list[tuple[int, dict]]:
 # ------------------------------------------------------------
 
 def _features(result: dict) -> str:
-    # Points per category as JSON, e.g. {"Courses": 20, ...}: training data for a future ranker.
+    """Points per category as JSON, stored with each suggestion as training data for a later ranker."""
     return json.dumps({b["category"]: b["points"] for b in result["breakdown"]})
 
 
@@ -478,7 +506,7 @@ class SuggestionNotFound(LookupError):
 
 
 def _can_show(db: Session, viewer: int, candidate: int) -> bool:
-    # Both students active and neither has blocked the other.
+    """True if both students are active and neither has blocked the other."""
     return db.execute(text("""
         SELECT 1 FROM students v JOIN students c ON c.student_id = :c
         WHERE v.student_id = :v AND v.is_active = 1 AND c.is_active = 1
@@ -489,7 +517,7 @@ def _can_show(db: Session, viewer: int, candidate: int) -> bool:
 
 
 def _set_state(db: Session, viewer: int, candidate: int, state: str) -> None:
-    # Changes the answer on one direction (viewer -> candidate) only.
+    """Set the answer (pending / accepted / dismissed) of one direction, viewer -> candidate."""
     db.execute(text("""
         UPDATE suggestions SET state = :state, updated_at = CURRENT_TIMESTAMP
         WHERE viewer_id = :v AND candidate_id = :c

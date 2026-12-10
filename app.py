@@ -147,8 +147,19 @@ def load_options():
         return get_options(db)
 
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Add a different page where users can see the visualisations of
+#   the clustering and can interact with it to find other people", "add them as friend" and
+#   "a page where the user can see all his friends"; the map based on our model, not PCA.
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: Starts computing the Explore map in the background when the server starts.
+# ----------------------------------------------------------------------
+
 @st.cache_resource
 def layout_service() -> LayoutService:
+    """Start the Explore map service once per server; it computes the map in the background."""
     # The Explore map is computed in a background thread when the server
     # starts (about 40 s) and kept in memory; see logic/clustering.py.
     service = LayoutService(SessionLocal)
@@ -179,6 +190,16 @@ def load_profile(email):
         return profile_to_dict(student) if student else None
 
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Refactor the matching model on top of the database" (stored
+#   suggestions, double opt-in) and later the Explore map with friend requests and a friends page.
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: Loads the stored suggestions, the top menu with the friend-request count, and
+#   the friend buttons (Add as friend / Accept / Decline).
+# ----------------------------------------------------------------------
+
 def load_suggestions(email):
     """The stored suggestion cards for this student, best first."""
     with SessionLocal() as db:
@@ -190,7 +211,7 @@ def load_suggestions(email):
 
 
 def clear_cached_matches():
-    # Forces the suggestions and map data to be reloaded on the next run.
+    """Forget the cached suggestions and map data, so they are reloaded on the next run."""
     for key in ("matches", "map_points"):
         st.session_state.pop(key, None)
 
@@ -530,6 +551,15 @@ def select_match(i):
     st.session_state.match_idx = i
 
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Refactor the matching model on top of the database" (stored
+#   suggestions, double opt-in).
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: The buttons 'Contact this person' and 'Not interested' on a suggestion.
+# ----------------------------------------------------------------------
+
 def answer(email, match, accept):
     """'Contact this person' (accept) or 'Not interested' (dismiss)."""
     try:
@@ -575,6 +605,16 @@ def matches_page(user):
     footer("Match scores are calculated from your profile.")
 
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Add a different page where users can see the visualisations of
+#   the clustering and can interact with it to find other people", "add them as friend" and
+#   "a page where the user can see all his friends"; the map based on our model, not PCA.
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: Shows the friends with their email (only after both said yes).
+# ----------------------------------------------------------------------
+
 def friend_list(friends):
     """Cards of all friends, with their email (shared only once both said yes)."""
     if not friends:
@@ -598,6 +638,13 @@ def friend_list(friends):
 #   (navigation and 'All matches' list)
 # What it does: This function is Simone's. Only its layout comes from our first matches page: the
 #   card with arrow buttons on the left and the list of all matches on the right.
+# ----------------------------------------------------------------------
+
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude rebuilt this
+#   function on top of Fabio and Philip's layout.
+# What I asked Claude (roughly): "Refactor the matching model on top of the database" (stored
+#   suggestions, double opt-in).
 # ----------------------------------------------------------------------
 
 def suggestions_tab(user, matches):
@@ -642,6 +689,16 @@ def suggestions_tab(user, matches):
 # My friends
 # ------------------------------------------------------------
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Add a different page where users can see the visualisations of
+#   the clustering and can interact with it to find other people", "add them as friend" and
+#   "a page where the user can see all his friends"; the map based on our model, not PCA.
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: The 'My friends' page: open requests, friends and sent requests.
+# ----------------------------------------------------------------------
+
 def friends_page(user):
     """Incoming requests (Accept / Decline), friends, and requests I sent."""
     nav_bar(user, "friends")
@@ -681,6 +738,17 @@ def friends_page(user):
 # Explore map
 # ------------------------------------------------------------
 
+# --- AI NOTE (Simone) ------------------------------------------------
+# AI used: Claude (Anthropic), in Claude Code (VS Code), December 2026. Claude wrote this code.
+# What I asked Claude (roughly): "Add a different page where users can see the visualisations of
+#   the clustering and can interact with it to find other people", "add them as friend" and
+#   "a page where the user can see all his friends"; the map based on our model, not PCA.
+# What I changed: Nothing by hand.
+# Idea comes from: Claude
+# What it does: Everything below up to the entry point is the Explore map page: the chart,
+#   filters, groups, 'Find people like me' and the list of selected students with 'Add as friend'.
+# ----------------------------------------------------------------------
+
 # Button text in the selection list, by relation to me.
 STATUS_LABELS = {
     "friend": "Friends ✓",
@@ -702,11 +770,13 @@ def wait_for_map(service):
 
 
 def select_people(ids, label):
+    """Remember the selected students and a title for the selection list."""
     # The selection is kept in the session so it survives reruns.
     st.session_state.map_selection = {"ids": [int(i) for i in ids], "label": label}
 
 
 def clear_selection():
+    """Empty the selection list on the Explore map."""
     st.session_state.pop("map_selection", None)
 
 
@@ -718,7 +788,7 @@ def select_similar(email):
 
 
 def _score_text(score):
-    # Score is NaN for students who share no language with me.
+    """Score as text, e.g. '52% match', or 'no shared language' when there is no score (NaN)."""
     return "no shared language" if pd.isna(score) else f"{int(score)}% match"
 
 
@@ -730,6 +800,7 @@ def explore_figure(points, color_by, group_names):
     others = points[points["status"] != "you"]
 
     def hover(df):
+        """Hover text for each point: name, programme, group, score and interests."""
         return [f"<b>{html.escape(r.name)}</b><br>{html.escape(r.programme)}<br>{html.escape(r.group_name)}"
                 f"<br><b>{_score_text(r.score)}</b><br>{html.escape(r.interest_text)}"
                 for r in df.itertuples()]
