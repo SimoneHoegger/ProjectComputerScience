@@ -14,6 +14,8 @@
 # ############################################################
 
 # --- AI NOTE (Melanie) ------------------------------------------------
+# Docstrings added with Claude (Anthropic) on 10 December 2026, based on our own comments.
+#
 # AI used: ChatGPT (OpenAI), during the development of HSG Connect.
 # What I asked ChatGPT (roughly): Help me develop a system to generate
 #   2'000 fictional student profiles with unique names and personal

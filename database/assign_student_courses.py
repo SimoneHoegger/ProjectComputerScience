@@ -23,6 +23,7 @@
 #   and saves the assignments in the database. It also includes
 #   checks to preview possible assignments and avoid assigning
 #   courses to students more than once.
+# Docstrings added with Claude (Anthropic) on 10 December 2026, based on our own comments.
 # ----------------------------------------------------------------------
 
 # ------------------------------------------------------------
