@@ -8,6 +8,21 @@ is added to its table, so other students can select it
 afterwards.
 """
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Fabio Schmid and Philip, written down for our group)
+# ----------------------------------------------------------------------
+# Who: This file came with Fabio's upload on 6 December 2026. The code is still the same. Simone
+#   added a few short comments and docstrings on 9 December 2026.
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json". We also asked to rename backend/ to logic/.
+# What we changed: Nothing. Fabio and Philip ran the app with it on Fabio's computer.
+# Idea comes from: Claude. The database it works with was made by Meli.
+# What it does: It is the translator between the profile form and the database: it gets the lists
+#   for the form, reads a profile and saves it (and checks nothing is missing).
+# These notes were written with Claude's help on 10 December 2026 and checked by us.
+# ======================================================================
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -106,6 +121,7 @@ def get_options(db: Session) -> dict:
 # Read a profile
 
 def get_student_by_email(db: Session, email: str) -> Student | None:
+    """Find the student with this login email, or None if there is none."""
     # The Google login email links a user to their profile (stored lower-case).
     return db.scalars(select(Student).where(Student.email == email.strip().lower())).first()
 
@@ -167,6 +183,7 @@ def _get_or_create(db: Session, model, name_column, names, **create_extra):
 
 
 def _split_name(full_name: str) -> tuple[str, str]:
+    """Split a full name into first name and last name."""
     # "Anna Maria Muster" -> ("Anna", "Maria Muster")
     parts = " ".join((full_name or "").split()).split(" ", 1)
     first = parts[0] if parts else ""
