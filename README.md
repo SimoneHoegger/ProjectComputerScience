@@ -5,7 +5,7 @@ A Streamlit app with Google login that helps HSG students find fellow students. 
 ## Requirements
 
 - Python 3.10 or newer
-- A Google Cloud OAuth client (for the login)
+- Streamlit 1.42 or newer (installed with `requirements.txt`)
 
 ## Setup
 
@@ -34,38 +34,7 @@ A Streamlit app with Google login that helps HSG students find fellow students. 
    pip install -r requirements.txt
    ```
 
-## Google OAuth setup
-
-1. Open the [Google Cloud Console](https://console.cloud.google.com/) and go to **APIs & Services → Credentials**.
-2. Create an **OAuth client ID** of type **Web application**.
-3. Under **Authorized redirect URIs**, add:
-
-   ```
-   http://localhost:8501/oauth2callback
-   ```
-
-4. Copy the **Client ID** and the **Client secret**.
-
-## Configure secrets
-
-Create the file `.streamlit/secrets.toml` with this content and fill in your own values:
-
-```toml
-[auth]
-redirect_uri = "http://localhost:8501/oauth2callback"
-cookie_secret = "<long random string>"
-client_id = "<your-client-id>.apps.googleusercontent.com"
-client_secret = "<your-client-secret>"
-server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
-```
-
-To generate a `cookie_secret`, run:
-
-```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-> **Never commit `secrets.toml` or the downloaded `client_secret_*.json` file.** Both are listed in `.gitignore`.
+4. Put the provided file `secrets.toml` into the folder `.streamlit/`, so that the path is `.streamlit/secrets.toml`. It is included in the submission and is not on GitHub.
 
 ## Run
 
@@ -73,7 +42,19 @@ python -c "import secrets; print(secrets.token_hex(32))"
 streamlit run app.py
 ```
 
-Then open http://localhost:8501 in your browser, log in with Google and fill in the form.
+Then open http://localhost:8501 in your browser.
+
+## Log in with Google
+
+1. On the start page, click the Google login button.
+2. Sign in with any Google account.
+3. If Google shows "Google hasn't verified this app", click **Advanced** and then **Go to HSG Connect (unsafe)**. This is normal for a student project.
+4. Allow access. Only your name and email address are used.
+5. You are back in the app and can fill in your profile.
+
+## Privacy
+
+The app only uses the name and the email address of the Google account to identify a user and link them to one student profile. Nothing else is requested. The email of a student is only shown to students who became friends.
 
 ## Data
 
