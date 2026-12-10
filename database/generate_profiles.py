@@ -13,6 +13,22 @@
 # determined by the distributions defined in profile_distribution.py
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me develop a system to generate
+#   2'000 fictional student profiles with unique names and personal
+#   information. The profiles needed to be distributed across the
+#   HSG study programmes according to predefined student statistics.
+# My contribution: Defined the profile requirements, name selection,
+#   age and semester ranges and the programme distribution based
+#   on HSG statistics.
+# What it does: Generates 2'000 fictional student profiles, assigns
+#   each student to a study programme and creates personal information
+#   such as age, gender, semester, exchange status and work style.
+#   It also checks and corrects invalid age and semester values
+#   in existing profiles.
+# ----------------------------------------------------------------------
+
 
 # ------------------------------------------------------------
 # 1. IMPORTS

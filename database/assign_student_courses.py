@@ -11,6 +11,19 @@
 # association table, which connects individual students to their selected courses.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me develop a way to assign
+#   mandatory courses to existing student profiles based on their
+#   study programmes.
+# My contribution: Selected the course catalogue for each study
+#   programme and defined the assignment rules: each student
+#   receives 4 to 7 randomly selected courses from their programme.
+# What it does: Selects courses from the student's study programme
+#   and saves the assignments in the database. It also includes
+#   checks to preview possible assignments and avoid assigning
+#   courses to students more than once.
+# ----------------------------------------------------------------------
 
 # ------------------------------------------------------------
 # 1. IMPORTS

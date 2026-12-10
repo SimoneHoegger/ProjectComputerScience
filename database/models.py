@@ -10,6 +10,21 @@
 # can be linked to the correct student.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me design the database
+#   structure for storing student profiles, study programmes,
+#   courses and their preferences.
+# My contribution:  Decided what information we need to save.
+#   For example, students have a name, age, gender, semester
+#   and study programme. I also chose the available options,
+#   such as gender options and work styles.
+# What it does: Defines the database tables, their columns and
+#   the relationships between them. This allows student profiles
+#   to be connected to their programmes, courses, interests,
+#   languages, goals and availability.
+# ----------------------------------------------------------------------
+
 # Import the tools needed to define the database tables, the information stored in them and the connections between them.
 # Import Enum to define fixed sets of selectable options.
 # Import SQLAlchemy tools to define database tables and columns.

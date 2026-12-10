@@ -8,6 +8,18 @@
 # Assessment, Bachelor and Master
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me put all HSG study
+#   programmes into the database.
+# My contribution: Collected the study programmes from HSG,
+#   including their names and short forms, and sorted them
+#   into Assessment, Bachelor and Master.
+# What it does: Saves all HSG study programmes in the database.
+#   Before adding a programme, it checks if it is already there.
+#   This stops the same programme from being added twice.
+# ----------------------------------------------------------------------
+
 # Import the function used to connect to the database
 from database.database import SessionLocal
 from database.models import Programme, StudyLevelOptions

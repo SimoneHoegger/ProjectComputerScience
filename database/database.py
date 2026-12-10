@@ -11,6 +11,8 @@
 #
 # Other files use the connection and settings defined here
 # whenever they need to access or work with this information.
+#
+# Claude Code was used to implement the SQLite transaction handling in Section 2b.
 # ############################################################
 
 

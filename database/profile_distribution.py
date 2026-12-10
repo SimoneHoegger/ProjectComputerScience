@@ -9,6 +9,19 @@
 # The profile generator will use these values later.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me work out how many
+#   students should be in each study programme. Meaning it helped me translate the student
+#   statistics and programme percentages into exact numbers of
+#   student profiles for our database of 2'000 students.
+# My contribution: Researched the HSG student statistics and
+#   defined the distribution across the different study programmes.
+# What it does: Calculates how many fictional students belong
+#   to each programme. It makes sure that all 2,000 students
+#   are assigned to a programme while ensuring that the totals add up.
+# ----------------------------------------------------------------------
+
 from decimal import Decimal, ROUND_FLOOR
 
 # ------------------------------------------------------------

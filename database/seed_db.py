@@ -11,6 +11,20 @@
 # This prevents duplicate entries when the script is run more than once.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me add the options that
+#   students can choose from when creating their profiles.
+# My contribution: Defined the available options for each
+#   category. For example, students can choose from 12 interests,
+#   6 languages and 6 personal goals. I also defined 28 availability
+#   options by combining 7 days with 4 time periods.
+# What it does: Saves the predefined options such as interests, languages,
+#   goals and availability options into the database. It checks
+#   whether each option already exists before adding it, so
+#   running the script again does not create duplicates.
+# ----------------------------------------------------------------------
+
 # Import the function that opens a connection to the database
 from database.database import SessionLocal
 

@@ -7,6 +7,20 @@
 # This allows the app to keep course information separate from programme information while still linking them together.
 ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me develop a way to import
+#   the courses of the different HSG study programmes into the
+#   database and link each course to the correct programme.
+# My contribution: Collected the courses from courses.unisg.ch
+#   and sorted them by study programme.
+# What it does: Imports the predefined courses into the database
+#   and connects them to their corresponding study programmes 
+#   e.g. "ASSESSMENT-ES" has the course "Business Administration" as a mandatory course.
+#   It also prevents courses and programme assignments from
+#   being stored more than once.
+# ----------------------------------------------------------------------
+
 # Import the database session
 from database.database import SessionLocal
 

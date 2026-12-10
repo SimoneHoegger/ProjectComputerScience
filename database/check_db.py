@@ -21,6 +21,23 @@
 # correctly by the other database scripts.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), as a support tool during the
+#   development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me develop checks to
+#   verify that the generated student profiles and database
+#   assignments are complete and consistent.
+# My contribution: Defined what needed to be checked and
+#   established the expected values. For example, all 2'000
+#   students should have complete profiles, the language
+#   distribution should be 70% German and English, 20% English
+#   only and 10% multilingual, and the study level distribution
+#   should be 506 Assessment, 688 Bachelor and 806 Master students.
+# What it does: Checks database record counts, profile
+#   completeness, language distribution, age and semester
+#   ranges, course assignments and duplicate entries. It also
+#   displays whether the data quality checks have passed.
+# ----------------------------------------------------------------------
 
 # ------------------------------------------------------------
 # 1. IMPORTS

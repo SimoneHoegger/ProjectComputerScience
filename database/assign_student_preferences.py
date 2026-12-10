@@ -15,6 +15,22 @@
 # Each student receives assignments in all four categories.
 # ############################################################
 
+# --- AI NOTE (Melanie) ------------------------------------------------
+# AI used: ChatGPT (OpenAI), during the development of HSG Connect.
+# What I asked ChatGPT (roughly): Help me develop a way to assign
+#   interests, languages, personal goals and availability to the
+#   existing 2'000 student profiles. I also needed a predefined
+#   language distribution across all students.
+# My contribution: Defined the available preference categories
+#   and selection rules. For example, students receive 2 to 5
+#   interests, 1 to 3 goals and 2 to 6 availability slots.
+#   I also defined the language distribution: 70% German and
+#   English, 20% English only and 10% German, English and
+#   additional languages.
+# What it does: Randomly assigns preferences to each student
+#   and saves them in the database. This completes the student
+#   profiles with the information needed for the matching functionality.
+# ----------------------------------------------------------------------
 
 # ------------------------------------------------------------
 # 1. IMPORTS
