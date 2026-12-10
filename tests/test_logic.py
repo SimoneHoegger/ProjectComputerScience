@@ -2,6 +2,22 @@
 # against a temporary copy of database/hsg_connect.db, so the real
 # database is never changed.  Run with:  python -m pytest
 
+# ======================================================================
+# AI USAGE AND SOURCES (part of Fabio Schmid and Philip, written down for our group)
+# ----------------------------------------------------------------------
+# Who: test_options, test_save_and_update_profile, test_existing_course_is_reused and
+#   test_validation came with Fabio's upload on 6 December 2026 and are unchanged.
+#   test_suggestions was written by Simone.
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026. (the four tests from
+#   Fabio's upload)
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json" (Claude added tests for it)
+# What we changed: Nothing.
+# Idea comes from: Claude
+# What it does: Automatic checks that saving a profile works. Run them with: python -m pytest
+# These notes were written with Claude's help on 10 December 2026 and checked by us.
+# ======================================================================
+
 import pytest
 
 from logic.matching import fan_out, get_feed
@@ -12,6 +28,7 @@ EMAIL = "alex.baumann@student.unisg.ch"
 
 
 def test_options(db):
+    """The form gets the expected lists (programmes, hobbies, languages, times)."""
     o = get_options(db)
     assert len(o["programmes"]) == 26
     assert "Hiking" in o["interests"] and "Mandarin" in o["languages"]
@@ -19,6 +36,7 @@ def test_options(db):
 
 
 def test_save_and_update_profile(db):
+    """A profile can be saved and later updated."""
     student = save_profile(db, EMAIL, PROFILE)
     assert get_student_by_email(db, EMAIL).student_id == student.student_id
     names = {c.course_name for c in student.courses}
@@ -31,12 +49,14 @@ def test_save_and_update_profile(db):
 
 
 def test_existing_course_is_reused(db):
+    """A course that already exists is not created a second time."""
     before = len(get_options(db)["courses_by_level"]["Master"])
     save_profile(db, EMAIL, dict(PROFILE, programme_id=20, courses=["Introduction to Programming"]))
     assert len(get_options(db)["courses_by_level"]["Master"]) == before
 
 
 def test_validation(db):
+    """Missing fields give a clear error message."""
     with pytest.raises(ProfileError) as e:
         save_profile(db, EMAIL, dict(PROFILE, name="Alex", languages=[], gender=None))
     msg = str(e.value)
