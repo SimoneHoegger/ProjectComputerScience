@@ -5,6 +5,39 @@ Run with `streamlit run app.py`. Google login is configured in
 only builds the pages.
 """
 
+# ======================================================================
+# AI USAGE AND SOURCES (frontend part by Fabio Schmid and Philip, written down for our group)
+# ----------------------------------------------------------------------
+# In short: Fabio and Philip built the frontend of HSG Connect (the pages you see in the browser)
+#   with the help of Claude. Claude wrote the code. We decided what the app should do, chose the
+#   tools and checked that it works. Every 'AI NOTE' below is about the code right under it.
+#
+# AI tool: Claude (Anthropic). The code was written on 4 to 6 December 2026. These notes were also
+#   written with Claude's help (8 to 10 December 2026) and checked by us.
+# What we decided ourselves: The app should have the same functions and look as Meli's demo page.
+#   After 'Submit' it should show a page with matches. Profiles should be saved in the database
+#   instead of a profiles.json file. We wanted shorter code and renamed the folder backend/ to
+#   logic/. Claude first built a version with FastAPI and HTML; we decided to stay with Streamlit.
+# They also: set up the Google login (Google Cloud project, secrets.toml) and ran the app on
+#   Fabio's computer to test it.
+#
+# Who did what in our group:
+#   - Meli: made the whole database (database/ with the tables, the scripts that fill it and
+#   hsg_connect.db) and the demo page HSG-Connect.html, which we used as design template.
+#   - Simone: made the backend and everything that came after the frontend: the top menu, friend
+#   requests, the 'My friends' page, the stored suggestions and the Explore map (6 December 2026).
+#   He also wrote the very first app.py with the login and the form (13 November 2026) and added
+#   short comments to this file (9 December 2026). His code has no AI NOTE from us; where his
+#   changes touch the frontend, the note says so.
+#   - Fabio and Philip: the frontend in this file (planned and built together), plus the first
+#   versions of logic/profiles.py, logic/matching.py and database/migrate.py (all written by
+#   Claude in his chat).
+#
+# Other sources: Streamlit documentation (login, forms, session state, caching, layout) and the
+#   Google Fonts Inter and Space Grotesk.
+#
+# ======================================================================
+
 import base64
 import html
 import logging
@@ -23,10 +56,29 @@ from logic.profiles import ProfileError, get_options, get_student_by_email, prof
 from database.database import SessionLocal
 from database.migrate import migrate
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Build a complete, working frontend connected to the database
+#   and backend, with HSG-Connect.html as design reference and the same functions"
+# What we changed: We did not change the code.
+# Idea comes from: Streamlit documentation
+# What it does: Gives the browser tab its name and icon and makes the page wide.
+# ----------------------------------------------------------------------
+
 # Must be the first Streamlit call: browser tab title, icon and wide layout.
 st.set_page_config(page_title="HSG Connect", page_icon="👥", layout="wide")
 
 LOGO = Path(__file__).parent / "assets" / "hsg-logo.png"
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Use HSG-Connect.html as reference for design (fonts, colours,
+#   layout)"
+# What we changed: We did not change the code.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app). The
+#   line '.st-key-nav' was added later by Simone for his top menu.
+# What it does: All colours, fonts and spacing of the app. This is how the pages look.
+# ----------------------------------------------------------------------
 
 # Fonts and colours taken from the frontend demo. Classes starting with
 # .st-key-... style the Streamlit containers created with key="...".
@@ -60,12 +112,33 @@ GROUP_COLORS = ["#2F5D8A", "#C2410C", "#6B3E8C", "#00692A", "#9C2B4A", "#3D5A3F"
 # Setup and data loading
 # ------------------------------------------------------------
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json"
+# What we changed: We did not change the code.
+# Idea comes from: Claude's suggestion to update the existing database, so the student profiles
+#   Meli made are kept.
+# What it does: Gets the database ready once when the app starts. No data is deleted.
+# ----------------------------------------------------------------------
+
 @st.cache_resource
 def setup_database():
+    """Get the database ready once when the server starts (no data is deleted)."""
     # Brings an existing database up to date (new columns and tables, see
     # database/migrate.py). Runs once per server start, never deletes data.
     migrate()
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json"
+# What we changed: We did not change the code.
+# Idea comes from: Streamlit documentation (caching)
+# What it does: Loads the lists students can pick from in the form (hobbies, languages, courses,
+#   ...).
+# ----------------------------------------------------------------------
 
 @st.cache_data(ttl=600)
 def load_options():
@@ -88,6 +161,16 @@ def my_id(email):
     with SessionLocal() as db:
         return get_student_by_email(db, email).student_id
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json"
+# What we changed: We did not change the code. The helper files in logic/ were also written by
+#   Claude in the same chat. Simone later rebuilt and extended logic/matching.py.
+# Idea comes from: Claude. The database it reads from was made by Meli.
+# What it does: Checks in the database whether this student already has a profile.
+# ----------------------------------------------------------------------
 
 def load_profile(email):
     """The saved profile as a dict, or None for a new user."""
@@ -151,16 +234,38 @@ def friend_action(email, other_id, name, accept=True):
 # Navigation and small helpers
 # ------------------------------------------------------------
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: We did not change the code.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app) (it
+#   has a profile page and a matches page)
+# What it does: Remembers which page is shown. Clicking a button switches the page. log_out logs
+#   the student out.
+# ----------------------------------------------------------------------
+
 def show_page(page):
+    """Remember which page to show; used when a button is clicked."""
     # Pages are switched by changing this value; Streamlit then reruns.
     st.session_state.page = page
 
 
 def log_out():
+    """Forget this browser session and log the user out of Google."""
     # Forget everything about this browser session, then end the Google login.
     st.session_state.clear()
     st.logout()
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Use HSG-Connect.html as reference for design (fonts, colours,
+#   layout)"
+# What we changed: We did not change the code.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+# What it does: Shows the HSG logo and a short line of text at the bottom of the page.
+# ----------------------------------------------------------------------
 
 def footer(text):
     """HSG logo and a short note at the bottom of each page."""
@@ -170,7 +275,19 @@ def footer(text):
             f'<span class="muted" style="font-size:13px">{text}</span></div>')
 
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Build a complete, working frontend connected to the database
+#   and backend, with HSG-Connect.html as design reference and the same functions"
+# What we changed: We did not change the code. Fabio and Philip set up the Google login: a Google
+#   Cloud project 'HSG Connect', the consent screen with test users, the web client with the
+#   address http://localhost:8501/oauth2callback, and the keys in .streamlit/secrets.toml.
+# Idea comes from: Simone's first app.py (login with Google) and the README of our repo
+# What it does: The page with the 'Log in with Google' button.
+# ----------------------------------------------------------------------
+
 def login_screen():
+    """Show the login page with the 'Log in with Google' button."""
     # st.login uses the Google OAuth settings in .streamlit/secrets.toml.
     st.header("This app is private.")
     st.subheader("Please log in.")
@@ -180,6 +297,18 @@ def login_screen():
 # ------------------------------------------------------------
 # Profile form
 # ------------------------------------------------------------
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+#   profiles.json"
+# What we changed: We did not change the code. Simone later changed one button text and added
+#   lines to the part after 'Submit' (see the note there).
+# Idea comes from: Simone's first app.py (the form) and more fields from Meli's demo page
+#   HSG-Connect.html (only a demo, not part of the real app)
+# What it does: The page where students fill in their profile. If they already have one, the
+#   fields are filled in already.
+# ----------------------------------------------------------------------
 
 def profile_page(user, profile):
     """Form to create or edit the profile. Saving it also finds new suggestions."""
@@ -194,16 +323,43 @@ def profile_page(user, profile):
     programmes = {prog["id"]: prog for prog in opts["programmes"]}
     all_courses = sorted({c for courses in opts["courses_by_level"].values() for c in courses})
 
+    # --- AI NOTE ----------------------------------------------------------
+    # AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+    # What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+    #   profiles.json"
+    # What we changed: We did not change the code.
+    # Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+    #   (students can add their own entries)
+    # What it does: A box where students pick from a list or type in their own entry.
+    # ----------------------------------------------------------------------
     def choices(label, options, key, placeholder="Choose or type your own"):
+        """Box where students pick from the list or type their own entries."""
         # Students may add their own entries. Those already in their profile
         # have to be in the option list as well.
         selected = p.get(key, [])
         return st.multiselect(label, options + [s for s in selected if s not in options], default=selected,
                               accept_new_options=True, placeholder=placeholder)
 
+    # --- AI NOTE ----------------------------------------------------------
+    # AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+    # What we asked Claude (roughly): "Rework app.py: shorter code, natural comments"
+    # What we changed: We did not change the code.
+    # Idea comes from: Claude
+    # What it does: Finds where a saved answer is in a list, so the form can pre-select it.
+    # ----------------------------------------------------------------------
     def index_of(options, value):
+        """Position of value in options, or None if it is not in the list."""
         return options.index(value) if value in options else None
 
+    # --- AI NOTE ----------------------------------------------------------
+    # AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+    # What we asked Claude (roughly): "Connect the Streamlit app to the existing database instead of
+    #   profiles.json"
+    # What we changed: We did not change the code.
+    # Idea comes from: Simone's first app.py (the form fields) and more fields from Meli's demo page
+    #   HSG-Connect.html (only a demo, not part of the real app)
+    # What it does: The profile form itself. Nothing is sent until the student clicks 'Submit'.
+    # ----------------------------------------------------------------------
     st.subheader("Tell us about yourself")
     with st.form("profile_form"):
         name = st.text_input("Name", value=p.get("name") or user["name"], placeholder="First and last name")
@@ -235,6 +391,18 @@ def profile_page(user, profile):
                             index=1 if p.get("exchange_student") else 0)
         submitted = st.form_submit_button("Submit", type="primary")
 
+    # --- AI NOTE ----------------------------------------------------------
+    # AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+    # What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+    #   the demo"
+    # What we changed: We did not change the code. Simone later added the lines with fan_out,
+    #   layout_service and clear_cached_matches (for his suggestions and the Explore map). Those lines
+    #   are his.
+    # Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+    #   (after submitting, the matches are shown)
+    # What it does: Checks and saves the profile. If something is missing, an error message appears.
+    #   If it works, the matches page opens.
+    # ----------------------------------------------------------------------
     # Streamlit forms only send their values when the button is pressed.
     if submitted:
         data = dict(name=name, age=age, gender=gender, programme_id=programme_id, semester=semester,
@@ -269,12 +437,34 @@ def profile_page(user, profile):
 # Suggestions
 # ------------------------------------------------------------
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Use HSG-Connect.html as reference for design (fonts, colours,
+#   layout)"
+# What we changed: We did not change the code.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app).
+#   Making the text safe was Claude's idea.
+# What it does: Makes the small rounded tags, for example for hobbies. Text that students type in
+#   is made safe first.
+# ----------------------------------------------------------------------
+
 def pills(items, style=""):
     """Items as rounded HTML labels (text is escaped)."""
     if not items:
         return '<span class="muted">None</span>'
     return "".join(f'<span class="pill {style}">{html.escape(i)}</span>' for i in items)
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: We did not change the code.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+#   (card, round score and the same five categories)
+# What it does: Builds the big card of one match: name, match score in %, why you were matched,
+#   score bars and tags.
+# ----------------------------------------------------------------------
 
 def match_card(m):
     """HTML for one student card: avatar, score ring, reasons, score bars and profile."""
@@ -323,7 +513,19 @@ def match_card(m):
 </div>"""
 
 
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: We did not change the code. Our first version also had a 'Contact' function;
+#   Simone replaced it with his function 'answer'.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+#   (arrow buttons and 'Contact this person')
+# What it does: Remembers which match is shown right now.
+# ----------------------------------------------------------------------
+
 def select_match(i):
+    """Remember which suggestion is shown in the big card."""
     # Which suggestion card is shown in the big panel.
     st.session_state.match_idx = i
 
@@ -346,6 +548,18 @@ def answer(email, match, accept):
     else:  # dismissed: remove the card from the list
         st.session_state.matches.remove(match)
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote our first version of this page, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: Simone rebuilt this page later with his top menu and his stored suggestions.
+#   From our version come the idea of a matches page after 'Submit' and keeping the list in
+#   memory.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+#   (matches screen)
+# What it does: The suggestions page: menu on top, the list of suggestions, footer.
+# ----------------------------------------------------------------------
 
 def matches_page(user):
     """Suggestions page: one big card plus the list of all suggestions."""
@@ -374,6 +588,17 @@ def friend_list(friends):
             else:
                 st.caption("Test profile without an email address.")
 
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote the layout in our first version, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: Simone made the function and the buttons 'Contact' and 'Not interested'.
+# Idea comes from: Meli's demo page HSG-Connect.html (only a demo, not part of the real app)
+#   (navigation and 'All matches' list)
+# What it does: This function is Simone's. Only its layout comes from our first matches page: the
+#   card with arrow buttons on the left and the list of all matches on the right.
+# ----------------------------------------------------------------------
 
 def suggestions_tab(user, matches):
     """Card viewer with ←/→, Contact / Not interested, and a clickable list on the right."""
@@ -703,6 +928,17 @@ def selection_panel(user, points):
 # ------------------------------------------------------------
 # Entry point: Streamlit runs this file top to bottom on every click.
 # ------------------------------------------------------------
+
+# --- AI NOTE ----------------------------------------------------------
+# AI used: Claude (Anthropic) wrote this code for us, 4 to 6 December 2026.
+# What we asked Claude (roughly): "Stay in Streamlit: after Submit, go to a matches page like in
+#   the demo"
+# What we changed: We did not change the code. Simone later added layout_service and the pages
+#   'explore' and 'friends'.
+# Idea comes from: Simone's first app.py (login check). Switching pages was Claude's idea.
+# What it does: Decides what is shown: the login page if nobody is logged in, otherwise the
+#   profile form for new students and the suggestions for returning students.
+# ----------------------------------------------------------------------
 
 setup_database()
 layout_service()  # starts computing the Explore map in the background
