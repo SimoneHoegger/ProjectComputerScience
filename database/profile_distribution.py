@@ -129,6 +129,7 @@ PROGRAMME_DISTRIBUTIONS = {
 # This guarantees that the total number of profiles is exact.
 
 def calculate_profile_counts(total_count, distribution):
+    """Turn percentages into whole profile counts that add up exactly (largest remainder method)."""
 
     # Check that all percentages add up to exactly 100%
     total_percentage = sum(

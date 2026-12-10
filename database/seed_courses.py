@@ -45,6 +45,7 @@ from database.models import (
 #
 # If the course or its programme assignment already exists, it is not added again.
 def add_course_to_programme(db, programme_code, course_name, study_level):
+    """Make sure a course exists and is connected to the given study programme (no duplicates)."""
 
     # Find the study programme using its abbreviation
     programme = db.query(Programme).filter(
@@ -411,6 +412,7 @@ COURSES = [
 # ============================================================
 
 def seed_courses():
+    """Add all courses from the COURSES list to the database and connect them to their programmes."""
 
     # Create a database session
     db = SessionLocal()

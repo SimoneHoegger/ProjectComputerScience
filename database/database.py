@@ -129,5 +129,6 @@ SessionLocal = sessionmaker(
 # This allows us to safely call this function when starting
 # the application.
 def create_tables():
+    """Create all tables defined in models.py; existing tables are left unchanged."""
     Base.metadata.create_all(bind=engine)
 

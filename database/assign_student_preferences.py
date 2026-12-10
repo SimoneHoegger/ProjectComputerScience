@@ -91,6 +91,7 @@ ENGLISH_ONLY_SHARE = 0.20
 # ------------------------------------------------------------
 
 def load_profile_options(db):
+    """Load all profile options (interests, languages, goals, availability) from the database."""
 
     interests = db.query(Interest).all()
     languages = db.query(Language).all()
@@ -172,6 +173,7 @@ def load_profile_options(db):
 # ------------------------------------------------------------
 
 def create_language_distribution(number_of_students):
+    """Create the list of language profiles for all students, following the predefined distribution."""
 
     german_english_count = round(
         number_of_students * GERMAN_ENGLISH_SHARE
@@ -218,6 +220,7 @@ def create_student_preferences(
     goals,
     availability_slots
 ):
+    """Randomly choose the profile options one student receives in each category."""
 
     # Randomly select between 2 and 5 interests
     selected_interests = random.sample(
@@ -291,6 +294,7 @@ def create_student_preferences(
 # ------------------------------------------------------------
 
 def assign_student_preferences():
+    """Main function: assign random profile options to all existing students and save them."""
 
     # Open a database session to read and write database records
     db = SessionLocal()

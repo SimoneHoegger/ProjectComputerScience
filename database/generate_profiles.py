@@ -186,6 +186,7 @@ LAST_NAMES = [
 # ------------------------------------------------------------
 
 def load_programmes(db):
+    """Load all study programmes into a dictionary keyed by study level and programme code."""
 
     programmes = db.query(Programme).all()
 
@@ -214,6 +215,7 @@ def load_programmes(db):
 # ------------------------------------------------------------
 
 def create_programme_pool(programme_lookup):
+    """Create a shuffled list of programmes, following the distribution in profile_distribution.py."""
 
     programme_pool = []
 
@@ -253,6 +255,7 @@ def create_programme_pool(programme_lookup):
 # ------------------------------------------------------------
 
 def generate_unique_name(used_names):
+    """Combine a random first and last name that has not been used yet."""
 
     # Limit the number of attempts in case very few unused name combinations are left
     max_attempts = 1000
@@ -281,6 +284,7 @@ def generate_unique_name(used_names):
 # ------------------------------------------------------------
 
 def generate_profile_information(study_level):
+    """Generate age, gender, semester, exchange status and work style for one student."""
 
     # Determine the age range based on the student's study level.
     # The study level is stored as an Enum, so we use its .value
@@ -346,6 +350,7 @@ def generate_profile_information(study_level):
 # ------------------------------------------------------------
 
 def repair_existing_profiles():
+    """Correct age and semester values of existing students that are outside the valid ranges."""
 
     db = SessionLocal()
 
@@ -429,6 +434,7 @@ def repair_existing_profiles():
 # ------------------------------------------------------------
 
 def create_student_profile(db, programme, used_names):
+    """Create one student record and add it to the database session (not yet saved)."""
 
     # Generate a unique first and last name.
     first_name, last_name = generate_unique_name(used_names)
@@ -470,6 +476,7 @@ def create_student_profile(db, programme, used_names):
 # ------------------------------------------------------------
 
 def generate_all_profiles():
+    """Main function: generate one student for every entry in the programme pool and save them all."""
 
     db = SessionLocal()
 
